@@ -1,0 +1,15 @@
+.DS_Store
+Thumbs.db
+__pycache__/
+
+.idea/
+.vercel/
+*.iml
+/android/.gradle/
+/android/.kotlin/
+/android/local.properties
+/android/**/build/
+*.apk
+*.aab
+*.jks
+*.keystore

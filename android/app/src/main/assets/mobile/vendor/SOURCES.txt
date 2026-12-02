@@ -1,0 +1,11 @@
+Phaser 3.90.0 (MIT)
+https://github.com/phaserjs/phaser/tree/v3.90.0
+Source package: phaser@3.90.0, dist/phaser.min.js
+
+D3 Geo 3.1.1 (ISC)
+https://github.com/d3/d3-geo/tree/v3.1.1
+Source package: d3-geo@3.1.1, dist/d3-geo.min.js
+
+D3 Array 3.2.4 (ISC)
+https://github.com/d3/d3-array/tree/v3.2.4
+Source package: d3-array@3.2.4, dist/d3-array.min.js

@@ -1,0 +1,3 @@
+Kalam Bold by Indian Type Foundry
+Source: https://github.com/google/fonts/tree/6e4b84c976cadb3c49a40fd9a1c203e4f7fcf2da/ofl/kalam
+License: SIL Open Font License 1.1 (OFL-Kalam.txt)

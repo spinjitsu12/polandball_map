@@ -1,0 +1,64 @@
+# Worldball
+
+Browser version **v0.0.1**.
+
+Learn where countries are and recognize their flags with original Polandball-style characters. Both games cover 195 countries, including all 193 UN members plus Vatican City (Holy See) and Palestine. In the browser, practice the whole world, one of six continents, one of 27 focus regions, or a study pack such as The Stans, Baltic States, or Benelux.
+
+## Play in a browser
+
+The first visit opens a short controls guide. In **Practice**, alternate between shooting countryballs home and matching flags. The globe starts zoomed in near each target's region. Drag or swipe to spin Earth and reveal the bottom-right zoom controls. Pull the ball back and release when the dotted ring is on the target. You can also tap the ball and tap a country, or focus the globe and use the arrow keys and Enter.
+
+You have 20 seconds per question. A direct hit or a correct flag is worth 1,000 points. After a map miss, a dashed route shows the distance to the correct country's closest border. Points taper to zero by 3,000 km away. Settings let you switch between kilometers and miles, change the theme, set the volume, or turn off sound effects.
+
+Practice brings missed and hinted questions back to help you remember them. The Atlas and passport are available between rounds. Your progress and preferences are saved in the current browser.
+
+From the repository root, start a local server with Python 3.
+
+```sh
+python3 scripts/serve.py
+```
+
+Open [127.0.0.1:4187](http://127.0.0.1:4187).
+
+The game requests frames at the browser's available refresh rate, with no game-imposed 60 FPS cap. Actual frame rate depends on the device, browser, and power settings.
+
+## Publish
+
+In GitHub Desktop, choose **File → Add Local Repository**, select the `polandball_map` folder, commit the files to `main`, then choose **Publish repository**. Choose a public repository for GitHub Pages on GitHub Free. [GitHub Desktop instructions](https://docs.github.com/en/desktop/adding-and-cloning-repositories/adding-an-existing-project-to-github-using-github-desktop)
+
+### GitHub Pages
+
+1. On GitHub, open the repository's **Settings → Pages** and choose **GitHub Actions** as the source.
+2. Under **Actions → GitHub Pages**, choose **Run workflow** on `main`.
+3. Open the published URL under **Settings → Pages** when the workflow finishes. Future pushes to `main` deploy automatically.
+
+[GitHub Pages setup instructions](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+
+### Vercel
+
+In Vercel, select **Add New → Project** and import the GitHub repository. Keep the root directory at the repository root. The included `vercel.json` serves `public/` as a static site and skips installation and build. Choose **Deploy**. [Vercel GitHub integration](https://vercel.com/docs/git/vercel-for-github)
+
+## Optional Android version
+
+On your first expedition, a short walkthrough introduces the launch controls. In **Globe Launch**, swipe to turn the hand-drawn Earth. Pull back the named flagball and use the dotted ring to line up the landing, then release to launch it. You can also tap the ball to arm it and tap the globe to launch.
+
+A correct shot splats at the landing point and quickly paints the flag inside the country's borders. A missed shot bounces back to the launcher.
+
+Pick a continent, then look under **Focus regions** for smaller practice areas. Choose **Flag identities** to recognize countries by their flagballs, or take a **Mixed expedition** to practice both skills and earn passport stamps.
+
+The app bundles its maps and flags for offline play and saves progress on the device. It runs on Android 8.0 (API 26) or later with an up-to-date Android System WebView.
+
+Open `android/` in Android Studio, or configure JDK 17 and the Android SDK with Platform 36 and Build Tools 35.0.0. Build from the repository root with the Gradle wrapper.
+
+```sh
+cd android
+./gradlew assembleDebug
+```
+
+On Windows, use `gradlew.bat assembleDebug` from `android/`.
+
+The debug APK is at `android/app/build/outputs/apk/debug/app-debug.apk` relative to the repository root. You can also download and unzip the **worldball-expeditions-apk** artifact from a successful **Android APK** workflow run on GitHub. Use Android Studio or `adb install path/to/app-debug.apk` to install it on an emulator or a device with USB debugging enabled. [Android Debug Bridge instructions](https://developer.android.com/tools/adb#move).
+
+## Data and artwork
+
+See the [atlas sources](public/data/SOURCES.md) and [flag credits](public/flags/SOURCE.md) for attribution and rebuild instructions.

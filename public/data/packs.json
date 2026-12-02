@@ -1,0 +1,32 @@
+[
+  {
+    "id": "the-stans",
+    "name": "The Stans",
+    "countries": ["AF", "KZ", "KG", "PK", "TJ", "TM", "UZ"],
+    "bounds": [609.46, 90.34, 704.57, 186.75]
+  },
+  {
+    "id": "baltic-states",
+    "name": "Baltic States",
+    "countries": ["EE", "LV", "LT"],
+    "bounds": [546.97, 78.21, 563.11, 94.69]
+  },
+  {
+    "id": "nordic-countries",
+    "name": "Nordic Countries",
+    "countries": ["DK", "FI", "IS", "NO", "SE"],
+    "bounds": [449.01, 24.99, 567.14, 92.55]
+  },
+  {
+    "id": "benelux",
+    "name": "Benelux",
+    "countries": ["BE", "NL", "LU"],
+    "bounds": [505.84, 95.47, 516.45, 107.83]
+  },
+  {
+    "id": "gulf-states",
+    "name": "Gulf States (GCC)",
+    "countries": ["BH", "KW", "OM", "QA", "SA", "AE"],
+    "bounds": [588.61, 160.82, 655.35, 209.57]
+  }
+]

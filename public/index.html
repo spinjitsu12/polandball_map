@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3f6fc">
+  <meta name="description" content="Launch countryballs, match flags, and fill your passport in Worldball, a 2D geography game.">
+  <title>Worldball · Geography game</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./arcade.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#play" aria-label="Worldball home">
+        <img src="./favicon.svg" alt="" width="34" height="34">
+        <span>world<span class="brand-ball">ball</span></span>
+      </a>
+      <nav class="nav" aria-label="Main navigation">
+        <a href="#play" data-nav="play" aria-current="page" data-icon="play">Play</a>
+        <a href="#atlas" data-nav="atlas" data-icon="globe">Atlas</a>
+        <a href="#progress" data-nav="progress" data-icon="chart">Progress</a>
+      </nav>
+      <div class="header-tools">
+        <button type="button" class="settings-toggle" id="settings-toggle" aria-label="Settings" title="Settings" data-icon="settings"></button>
+        <div class="streak" id="streak" title="Consecutive correct answers"><span data-icon="flame"></span><span id="streak-value">0</span><span class="streak-label">streak</span></div>
+      </div>
+    </div>
+  </header>
+  <main class="page">
+    <div id="screen" aria-live="off">
+      <div class="loading">Loading the world map…</div>
+    </div>
+  </main>
+  <footer class="footer"><span>Worldball</span><span>Learn by playing · 195 countries</span></footer>
+  <small class="version-mark">v0.0.1</small>
+</body>
+</html>

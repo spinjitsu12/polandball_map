@@ -1,0 +1,54 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+def worldData = rootProject.layout.projectDirectory.dir('../public')
+def generatedAssets = layout.buildDirectory.dir('generated/assets/worldData')
+
+android {
+    namespace 'dev.worldball.expeditions'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'dev.worldball.expeditions'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets.main.assets.srcDir(generatedAssets)
+}
+
+tasks.register('bundleWorldData', Sync) {
+    from(worldData) {
+        include 'data/atlas.json', 'data/regions.json', 'data/*.md', 'flags/*.svg', 'flags/*.md', 'flags/LICENSE*'
+        into 'shared'
+    }
+    into generatedAssets
+
+    doLast {
+        if (!generatedAssets.get().file('shared/data/atlas.json').asFile.isFile()) {
+            throw new GradleException('public/data/atlas.json is required for the offline atlas.')
+        }
+        if (!generatedAssets.get().file('shared/data/regions.json').asFile.isFile()) {
+            throw new GradleException('public/data/regions.json is required for regional practice.')
+        }
+        if (!generatedAssets.get().file('shared/flags/pl.svg').asFile.isFile()) {
+            throw new GradleException('public/flags is required for the offline flag collection.')
+        }
+    }
+}
+
+tasks.named('preBuild').configure {
+    dependsOn tasks.named('bundleWorldData')
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.15.0'
+}

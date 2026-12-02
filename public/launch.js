@@ -1,0 +1,421 @@
+const svgNamespace = "http://www.w3.org/2000/svg";
+const pullThreshold = 7;
+const maximumPull = 112;
+const flightDuration = 245;
+const splatDuration = 300;
+const reboundDuration = 385;
+const inkShape = "M-3-14Q1-22 5-14Q7-8 14-11Q23-13 17-5Q11-1 18 4Q26 12 16 11Q9 9 7 16Q4 24-2 16Q-6 8-12 13Q-21 19-19 9Q-17 4-22 2Q-30-3-19-6Q-11-6-13-13Q-17-21-7-17Z";
+const drops = [
+  [-29, -7, 2.7], [-24, -20, 1.9], [-12, -29, 3.1], [9, -31, 1.7], [23, -21, 2.6],
+  [34, -4, 2.15], [24, 12, 3.3], [13, 26, 1.75], [-11, 26, 2.2], [-29, 15, 2.85]
+];
+
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const easeOut = value => 1 - (1 - value) ** 3;
+const easeInOut = value => value < .5 ? 2 * value * value : 1 - 2 * (1 - value) ** 2;
+
+function svgElement(name, attributes) {
+  const node = document.createElementNS(svgNamespace, name);
+  for (const key in attributes) node.setAttribute(key, attributes[key]);
+  return node;
+}
+
+function curveBetween(fromX, fromY, x, y, curve = {}) {
+  curve.fromX = fromX;
+  curve.fromY = fromY;
+  curve.controlX = (fromX + x) * .5 + (x - fromX) * .045;
+  curve.controlY = (fromY + y) * .5 - Math.min(58, 23 + Math.abs(y - fromY) * .13);
+  curve.x = x;
+  curve.y = y;
+  return curve;
+}
+
+function sampleCurve(curve, progress, sprite, width, height, rotation) {
+  const remaining = 1 - progress;
+  const a = remaining * remaining;
+  const b = 2 * progress * remaining;
+  const c = progress * progress;
+  drawBall(
+    sprite,
+    curve.fromX * a + curve.controlX * b + curve.x * c,
+    curve.fromY * a + curve.controlY * b + curve.y * c,
+    width, height, rotation
+  );
+}
+
+function drawBall(sprite, x, y, width = 1, height = width, rotation = 0) {
+  sprite.style.transform = `translate3d(${x}px,${y}px,0) translate(-50%,-50%) rotate(${rotation}deg) scale(${width},${height})`;
+}
+
+/**
+ * Points use client coordinates. resolveTarget returns { playable, correct } and
+ * may attach game data that is preserved for onImpact and onFinish.
+ */
+export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onLaunch, onImpact, onFinish, onArmChange, onNotice }) {
+  const field = arena.querySelector(".map-stage");
+  const art = tray.querySelector("[data-launch-art], .countryball") ?? tray.firstElementChild;
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const events = new AbortController();
+  const listen = (node, name, handler, options) => node.addEventListener(name, handler, { ...options, signal: events.signal });
+  overlay.style.pointerEvents = "none";
+  overlay.setAttribute("aria-hidden", "true");
+  overlay.setAttribute("preserveAspectRatio", "none");
+
+  const guide = svgElement("g", { display: "none" });
+  const line = svgElement("path", {
+    class: "launch-preview", fill: "none", stroke: "var(--launch-ink, #172d63)", "stroke-width": "2.6",
+    "stroke-dasharray": "2 8", "stroke-linecap": "round", opacity: ".9"
+  });
+  const reticle = svgElement("circle", {
+    class: "launch-reticle", r: "9", fill: "#fff9eb", "fill-opacity": ".38",
+    stroke: "var(--launch-ink, #172d63)", "stroke-width": "2.4"
+  });
+  guide.append(line, reticle);
+
+  const splash = svgElement("g", { class: "launch-splash", display: "none" });
+  const ring = svgElement("circle", { r: 12, fill: "none", stroke: "#fff9eb", "stroke-width": "2" });
+  const puddle = svgElement("path", { d: inkShape, fill: "var(--launch-splash-ink, #4289fb)", stroke: "#fff8e7", "stroke-width": "1.5" });
+  const spray = svgElement("g", {});
+  for (const [index, [cx, cy, r]] of drops.entries()) {
+    spray.append(svgElement("circle", {
+      class: "launch-droplet", cx, cy, r, fill: index % 2 ? "var(--launch-splash-spark, #ffb764)" : "var(--launch-splash-ink, #4289fb)",
+      stroke: "#fff8e7", "stroke-width": ".75"
+    }));
+  }
+  splash.append(ring, spray, puddle);
+  overlay.append(guide, splash);
+
+  let frameId = null;
+  let layout;
+  let layoutDirty = true;
+  let destroyed = false;
+  let armed = false;
+  let drag;
+  let shot;
+  let sprite;
+  let artVisibility = "";
+  const aimCurve = {};
+
+  setState("idle");
+
+  function setState(state) {
+    tray.dataset.launchState = state;
+    tray.setAttribute("aria-pressed", String(state === "armed"));
+  }
+
+  function setArmed(value) {
+    if (armed === value || destroyed) return;
+    armed = value;
+    setState(value ? "armed" : "idle");
+    onArmChange?.(value);
+  }
+
+  function measure() {
+    const map = field.getBoundingClientRect();
+    const layer = overlay.getBoundingClientRect();
+    const ball = art.getBoundingClientRect();
+    overlay.setAttribute("viewBox", `0 0 ${Math.max(1, layer.width)} ${Math.max(1, layer.height)}`);
+    layout = {
+      left: layer.left,
+      top: layer.top,
+      fieldLeft: map.left,
+      fieldRight: map.right,
+      fieldTop: map.top,
+      fieldBottom: map.bottom,
+      ballX: ball.left + ball.width / 2,
+      ballY: ball.top + ball.height / 2,
+      ballSize: art.offsetWidth || ball.width,
+      viewportWidth: document.documentElement.clientWidth,
+      viewportHeight: document.documentElement.clientHeight
+    };
+    layoutDirty = false;
+  }
+
+  function makeSprite() {
+    if (sprite) return sprite;
+    sprite = document.createElement("div");
+    sprite.className = "launch-projectile";
+    sprite.setAttribute("aria-hidden", "true");
+    sprite.style.cssText = "position:fixed;inset:0 auto auto 0;z-index:50;pointer-events:none;line-height:0;will-change:transform,opacity;backface-visibility:hidden";
+    const representation = art.cloneNode(true);
+    representation.removeAttribute("id");
+    representation.style.setProperty("--size", `${layout.ballSize}px`);
+    representation.style.margin = "0";
+    sprite.append(representation);
+    document.body.append(sprite);
+    artVisibility = art.style.visibility;
+    art.style.visibility = "hidden";
+    return sprite;
+  }
+
+  function clearSprite() {
+    if (!sprite) return;
+    sprite.remove();
+    sprite = null;
+    art.style.visibility = artVisibility;
+  }
+
+  function schedule() {
+    if (frameId === null && !destroyed) frameId = requestAnimationFrame(render);
+  }
+
+  function queueMeasure() {
+    layoutDirty = true;
+    if (drag?.moved || shot) schedule();
+  }
+
+  function pullDestination(pointer) {
+    const dx = pointer.x - pointer.originX;
+    const dy = pointer.y - pointer.originY;
+    const visibleLeft = Math.max(layout.fieldLeft, 0);
+    const visibleRight = Math.min(layout.fieldRight, layout.viewportWidth);
+    const visibleTop = Math.max(layout.fieldTop, 0);
+    const visibleBottom = Math.min(layout.fieldBottom, layout.viewportHeight);
+    const left = clamp(pointer.originX - 4, 8, maximumPull);
+    const right = clamp(layout.viewportWidth - pointer.originX - 4, 8, maximumPull);
+    const down = clamp(layout.viewportHeight - pointer.originY - 4, 8, maximumPull);
+    const up = clamp(pointer.originY - 4, 8, maximumPull);
+    const gainX = dx >= 0
+      ? Math.max(3.25, (layout.ballX - visibleLeft + 3) / right)
+      : Math.max(3.25, (visibleRight - layout.ballX + 3) / left);
+    const gainY = dy >= 0
+      ? Math.max(4.5, (layout.ballY - visibleTop + 3) / down)
+      : Math.max(4.5, (visibleBottom - layout.ballY + 3) / up);
+    pointer.fromX = layout.ballX + clamp(dx, -left, right);
+    pointer.fromY = layout.ballY + clamp(dy, -up, down);
+    pointer.targetX = layout.ballX - clamp(dx, -left, right) * gainX;
+    pointer.targetY = layout.ballY - clamp(dy, -up, down) * gainY;
+    if (dy >= 0 && (layout.ballY - visibleBottom) / gainY < pointer.threshold) {
+      // A short screen needs the full map range after the tap/drag threshold.
+      const travel = (clamp(dy, 0, down) - pointer.threshold) / (down - pointer.threshold);
+      pointer.targetY = visibleBottom - travel * (visibleBottom - visibleTop + 3);
+    }
+  }
+
+  function inField(x, y) {
+    return x >= layout.fieldLeft && x <= layout.fieldRight && y >= layout.fieldTop && y <= layout.fieldBottom;
+  }
+
+  function drawAim() {
+    pullDestination(drag);
+    const path = curveBetween(drag.fromX, drag.fromY, drag.targetX, drag.targetY, aimCurve);
+    const ready = inField(path.x, path.y) && (canAim?.(path.x, path.y) ?? true);
+    drawBall(makeSprite(), path.fromX, path.fromY, 1, 1, clamp((path.fromX - layout.ballX) * .3, -25, 25));
+    line.setAttribute("d", `M${path.fromX - layout.left},${path.fromY - layout.top} Q${path.controlX - layout.left},${path.controlY - layout.top} ${path.x - layout.left},${path.y - layout.top}`);
+    reticle.setAttribute("cx", path.x - layout.left);
+    reticle.setAttribute("cy", path.y - layout.top);
+    reticle.setAttribute("data-ready", String(ready));
+    guide.setAttribute("opacity", ready ? "1" : ".48");
+    guide.removeAttribute("display");
+  }
+
+  function drawSplat(elapsed) {
+    const t = clamp(elapsed / splatDuration, 0, 1);
+    const badgeScale = .25 + easeOut(Math.min(1, t * 3.2)) * 1.12 - t * .31;
+    splash.setAttribute("transform", `translate(${shot.point.x - layout.left} ${shot.point.y - layout.top})`);
+    puddle.setAttribute("transform", `scale(${badgeScale})`);
+    puddle.setAttribute("opacity", Math.max(0, 1 - t * 1.35));
+    spray.setAttribute("transform", `scale(${.2 + easeOut(t) * 1.22}) translate(0 ${t * t * 9})`);
+    spray.setAttribute("opacity", Math.max(0, 1 - t * 1.06));
+    ring.setAttribute("transform", `scale(${.55 + t * 2.65})`);
+    ring.setAttribute("opacity", Math.max(0, .85 - t * 1.55));
+    drawBall(sprite, shot.point.x, shot.point.y, 1.4 + t * .5, Math.max(.14, .42 - t * .8));
+    sprite.style.opacity = Math.max(0, 1 - t * 4.6);
+  }
+
+  function render(now) {
+    frameId = null;
+    if (destroyed) return;
+    if (layoutDirty) measure();
+
+    if (drag?.moved) {
+      drawAim();
+      return;
+    }
+    if (!shot) return;
+    const current = shot;
+    const elapsed = Math.max(0, now - current.started);
+    if (current.impactAt === null) {
+      const t = clamp(elapsed / current.duration, 0, 1);
+      const progress = t * (.45 + t * .55);
+      sampleCurve(current.outgoing, progress, sprite, 1 - .2 * t, 1 - .16 * t, t * 24);
+      if (t === 1) {
+        current.impactAt = now;
+        onImpact?.(current.result, current.point);
+        if (shot !== current || destroyed) return;
+        if (current.noMotion) {
+          finish(current);
+          return;
+        }
+        if (current.result.correct) {
+          splash.removeAttribute("display");
+          drawSplat(0);
+        } else {
+          drawBall(sprite, current.point.x, current.point.y, 1.25, .63);
+        }
+      }
+    } else {
+      const afterImpact = now - current.impactAt;
+      if (current.result.correct) {
+        drawSplat(afterImpact);
+        if (afterImpact >= splatDuration) {
+          finish(current);
+          return;
+        }
+      } else {
+        const t = clamp(afterImpact / reboundDuration, 0, 1);
+        const progress = easeInOut(clamp((t - .06) / .82, 0, 1));
+        const compression = Math.max(0, 1 - t * 9);
+        sampleCurve(current.returning, progress, sprite, 1 + .25 * compression, 1 - .37 * compression, 100 * Math.sin(progress * Math.PI));
+        if (t === 1) {
+          finish(current);
+          return;
+        }
+      }
+    }
+    schedule();
+  }
+
+  function finish(current) {
+    shot = null;
+    splash.setAttribute("display", "none");
+    clearSprite();
+    setState("idle");
+    onFinish?.(current.result, current.point);
+  }
+
+  function launch(x, y, fromX, fromY) {
+    if (destroyed || shot || drag || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+    if (!layout || layoutDirty) measure();
+    const point = { x, y };
+    const result = inField(x, y) && resolveTarget(point);
+    if (!result?.playable) {
+      clearSprite();
+      setState(armed ? "armed" : "idle");
+      onNotice?.("Aim the dotted ring inside the map.");
+      return false;
+    }
+
+    const noMotion = reducedMotion.matches;
+    const body = makeSprite();
+    body.style.opacity = "1";
+    drawBall(body, fromX, fromY);
+    shot = {
+      point,
+      result,
+      noMotion,
+      started: performance.now(),
+      duration: noMotion ? 55 : flightDuration,
+      impactAt: null,
+      outgoing: curveBetween(fromX, fromY, x, y),
+      returning: {
+        fromX: x,
+        fromY: y,
+        controlX: (x + layout.ballX) * .5 + (x < layout.ballX ? -55 : 55),
+        controlY: Math.min(y - 55, (y + layout.ballY) * .5 - 75),
+        x: layout.ballX,
+        y: layout.ballY
+      }
+    };
+    setArmed(false);
+    setState("flight");
+    onLaunch?.(result, point);
+    schedule();
+    return true;
+  }
+
+  function resetDrag(pointerId) {
+    drag = null;
+    guide.setAttribute("display", "none");
+    if (tray.hasPointerCapture(pointerId)) tray.releasePointerCapture(pointerId);
+  }
+
+  listen(tray, "pointerdown", event => {
+    if (destroyed || shot || drag || event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    measure();
+    drag = {
+      id: event.pointerId, originX: event.clientX, originY: event.clientY, x: event.clientX, y: event.clientY,
+      threshold: clamp((layout.viewportHeight - event.clientY) * .18, 3, pullThreshold), moved: false
+    };
+    tray.setPointerCapture(event.pointerId);
+  });
+
+  function track(event) {
+    if (drag?.id !== event.pointerId) return;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    if (!drag.moved && (drag.x - drag.originX) ** 2 + (drag.y - drag.originY) ** 2 >= drag.threshold ** 2) {
+      drag.moved = true;
+      setArmed(false);
+      setState("pulling");
+    }
+  }
+
+  listen(tray, "pointermove", event => {
+    track(event);
+    if (drag?.id === event.pointerId && drag.moved) schedule();
+  });
+
+  listen(tray, "pointerup", event => {
+    if (drag?.id !== event.pointerId) return;
+    track(event);
+    const pointer = drag;
+    resetDrag(event.pointerId);
+    if (!pointer.moved) {
+      setArmed(!armed);
+      return;
+    }
+    if (layoutDirty) measure();
+    pullDestination(pointer);
+    launch(pointer.targetX, pointer.targetY, pointer.fromX, pointer.fromY);
+  });
+
+  function cancelPull(event) {
+    if (drag?.id !== event.pointerId) return;
+    resetDrag(event.pointerId);
+    clearSprite();
+    setState(armed ? "armed" : "idle");
+  }
+
+  listen(tray, "pointercancel", cancelPull);
+  listen(tray, "lostpointercapture", cancelPull);
+  listen(tray, "dragstart", event => event.preventDefault());
+  listen(tray, "click", event => {
+    if (event.detail === 0 && !shot && !drag) setArmed(!armed);
+  });
+  listen(window, "resize", queueMeasure);
+  listen(window, "scroll", queueMeasure, { passive: true, capture: true });
+
+  const observer = new ResizeObserver(queueMeasure);
+  observer.observe(arena);
+
+  return {
+    arm() {
+      if (!shot && !drag) setArmed(true);
+    },
+    disarm() {
+      setArmed(false);
+    },
+    isArmed: () => armed,
+    isBusy: () => Boolean(shot || drag),
+    shoot(x, y) {
+      if (!armed || destroyed || shot || drag) return false;
+      if (!layout || layoutDirty) measure();
+      return launch(x, y, layout.ballX, layout.ballY);
+    },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      events.abort();
+      observer.disconnect();
+      if (frameId !== null) cancelAnimationFrame(frameId);
+      if (drag) resetDrag(drag.id);
+      shot = null;
+      clearSprite();
+      guide.remove();
+      splash.remove();
+      setState("idle");
+    }
+  };
+}
