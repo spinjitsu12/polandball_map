@@ -10,6 +10,10 @@ from pathlib import Path
 class BrowserHandler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
 
 class PreviewServer(ThreadingHTTPServer):
     request_queue_size = 64

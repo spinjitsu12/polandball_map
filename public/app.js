@@ -1,8 +1,8 @@
 import { icon } from "./icons.js";
-import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js";
+import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.0.1";
 import { mountMap } from "./map.js";
-import { mountGlobe } from "./globe.js";
-import { mountLauncher } from "./launch.js";
+import { mountGlobe } from "./globe.js?v=0.0.1";
+import { mountLauncher } from "./launch.js?v=0.0.1";
 import { playSound, unlockSound } from "./sound.js";
 import { setupSettings } from "./settings.js";
 import { mountQuestionTimer } from "./question-timer.js";
@@ -11,12 +11,10 @@ import { distanceToCountry, pointsForDistance } from "./distance.js";
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
 const numbers = new Intl.NumberFormat();
-const state = { started: false, startRegion: "", mode: "practice", region: "world", atlasRegion: "world", atlasQuery: "", atlasId: null };
+const state = { started: false, startRegion: "", mode: "map", review: false, region: "world", atlasRegion: "world", atlasQuery: "", atlasId: null };
 const modes = [
-  { id: "practice", label: "Practice" },
   { id: "map", label: "Globe Launch" },
-  { id: "flag", label: "Flag Match" },
-  { id: "review", label: "Review" }
+  { id: "flag", label: "Flag Match" }
 ];
 
 let atlas;
@@ -102,7 +100,8 @@ try {
 }
 
 function startRound({ intro = false } = {}) {
-  const questions = createRound(regionBank(state.region), state.mode, progress, { intro });
+  const mode = state.review ? "review" : state.mode;
+  const questions = createRound(regionBank(state.region), mode, progress, { intro, reviewKind: state.mode });
   round = { questions, index: 0, correct: 0, points: 0 };
   gameFrame = null;
   prepareQuestion();
@@ -137,7 +136,7 @@ function answer(id, { shot = false, timedOut = false, miss = null, impact = null
   if (correct) round.correct++;
   const assisted = Boolean(question.hinted);
   recordAnswer(progress, question, correct, { assisted });
-  if (state.mode === "practice" && round.index + 1 < round.questions.length) {
+  if (!state.review && round.index + 1 < round.questions.length) {
     const retry = practiceFollowup(question, correct, { assisted });
     if (retry) round.questions.splice(Math.min(round.index + 3, round.questions.length), 0, retry);
   }
@@ -210,6 +209,15 @@ function regionPicker(id, selected, label, { placeholder } = {}) {
   </label>`;
 }
 
+function modePicker(id) {
+  return `<label class="select-box" for="${id}">${icon("play", 17)}
+    <select id="${id}" aria-label="Game mode">
+      ${modes.map(mode => `<option value="${mode.id}" ${mode.id === state.mode ? "selected" : ""}>${mode.label}</option>`).join("")}
+    </select>
+    ${icon("chevron", 16)}
+  </label>`;
+}
+
 function renderIntro() {
   const showGuide = !progress.globeIntroSeen;
   screen.innerHTML = `<section class="cartoon-intro${showGuide ? " intro-first" : ""}" aria-labelledby="intro-title">
@@ -228,15 +236,23 @@ function renderIntro() {
       <h1 id="intro-title">World<span>ball!</span></h1>
       <p class="intro-lede">195 countryballs. Can you send them all home?</p>
       <form class="start-round" id="start-round">
-        <div class="start-region-heading">
-          <label for="start-region">Choose a region to learn</label>
-          <span id="start-region-count" aria-live="polite"></span>
+        <div class="start-options">
+          <div class="start-option">
+            <label for="start-mode">Game mode</label>
+            ${modePicker("start-mode")}
+          </div>
+          <div class="start-option">
+            <div class="start-region-heading">
+              <label for="start-region">Region</label>
+              <span id="start-region-count" aria-live="polite"></span>
+            </div>
+            ${regionPicker("start-region", state.startRegion, "Choose a region to learn", { placeholder: "Choose a region…" })}
+          </div>
         </div>
-        ${regionPicker("start-region", state.startRegion, "Choose a region to learn", { placeholder: "Choose a region…" })}
         ${showGuide ? `<ol class="intro-instructions">
           <li><i>${icon("globe", 24)}</i><div><strong>Spin the globe.</strong> Swipe or drag to find the country and reveal the zoom buttons.</div></li>
           <li><i>${icon("pin", 24)}</i><div><strong>Pull back and launch.</strong> Aim with the dots, then let go. You can also tap the ball and tap the globe.</div></li>
-          <li><i>${icon("flag", 24)}</i><div><strong>Beat the clock.</strong> You have 20 seconds. In flag rounds, match the ball to its country.</div></li>
+          <li><i>${icon("flag", 24)}</i><div><strong>Try Flag Match.</strong> Pick the country that flies the flag. Both modes give you 20 seconds per question.</div></li>
         </ol>` : ""}
         <button class="start-game" id="start-game" type="submit" disabled>${icon("play", 23)} Let’s play!</button>
       </form>
@@ -244,6 +260,7 @@ function renderIntro() {
   </section>`;
   map = mountGlobe(screen.querySelector(".title-world"), atlas, { initial: [-26, 13, .9], enabled: false });
   const form = screen.querySelector("#start-round");
+  const mode = form.querySelector("#start-mode");
   const select = form.querySelector("#start-region");
   const button = form.querySelector("#start-game");
   const regionCount = form.querySelector("#start-region-count");
@@ -253,6 +270,10 @@ function renderIntro() {
     const count = state.startRegion ? regionBank(state.startRegion).length : 0;
     regionCount.textContent = count ? `${count} ${count === 1 ? "country" : "countries"}` : "";
   }
+  mode.addEventListener("change", () => {
+    state.mode = mode.value;
+    state.review = false;
+  });
   select.addEventListener("change", updateChoice);
   updateChoice();
   form.addEventListener("submit", event => {
@@ -269,11 +290,7 @@ function renderIntro() {
 
 function playControls() {
   return `<div class="play-controls">
-    <label class="select-box" for="play-mode">${icon("play", 17)}
-      <select id="play-mode" aria-label="Game mode">
-        ${modes.map(mode => `<option value="${mode.id}" ${mode.id === state.mode ? "selected" : ""}>${mode.label}</option>`).join("")}
-      </select>${icon("chevron", 16)}
-    </label>
+    ${modePicker("play-mode")}
     ${regionPicker("play-region", state.region, "Play region")}
   </div>`;
 }
@@ -281,11 +298,11 @@ function playControls() {
 function renderPlay() {
   const mode = currentMode();
   const question = currentQuestion();
-  screen.innerHTML = `<section class="arcade-game ${question?.kind === "map" ? "arcade-map" : "arcade-card"}" aria-label="${mode.label}">
+  screen.innerHTML = `<section class="arcade-game ${question?.kind === "map" ? "arcade-map" : "arcade-card"}" aria-label="${mode.label}${state.review ? " review" : ""}">
       <header class="arcade-hud">
         ${playControls()}
         ${round.questions.length ? `<div class="quiz-hud">
-          <div class="round-progress"><span>${question ? `${round.index + 1} / ${round.questions.length}${question.retry ? " · Retry" : ""}` : "Round complete"}</span>
+          <div class="round-progress"><span>${question ? `${round.index + 1} / ${round.questions.length}${question.retry ? " · Retry" : state.review ? " · Review" : ""}` : "Round complete"}</span>
             <div class="meter" role="progressbar" aria-label="Questions completed" aria-valuemin="0" aria-valuemax="${round.questions.length}" aria-valuenow="${round.index + Number(Boolean(question?.result))}"><span style="width:${(round.index + Number(Boolean(question?.result))) / round.questions.length * 100}%"></span></div></div>
           <div class="round-score" aria-label="Round score">${formatPoints(round.points)} <small>pts</small></div>
         </div>` : ""}
@@ -294,6 +311,7 @@ function renderPlay() {
   </section>`;
   screen.querySelector("#play-mode").addEventListener("change", event => {
     state.mode = event.target.value;
+    state.review = false;
     startRound();
     screen.querySelector("#play-mode").focus({ preventScroll: true });
   });
@@ -306,7 +324,7 @@ function renderPlay() {
   screen.querySelector("#hint")?.addEventListener("click", showHint);
   screen.querySelector("#next-question")?.addEventListener("click", nextQuestion);
   screen.querySelector("#restart")?.addEventListener("click", () => {
-    if (!round.questions.length) state.mode = "practice";
+    state.review = false;
     startRound();
     screen.querySelector("#question-title")?.focus({ preventScroll: true });
   });
@@ -340,7 +358,7 @@ function questionMarkup(question) {
   const isMap = question.kind === "map";
   return `<div class="quiz-body ${question.result ? "quiz-resolved" : ""}">
     <div class="prompt"><div>
-      <h3 id="question-title" tabindex="-1">${isMap ? `Find <em>${escape(country.name)}</em>` : "Whose flag is this?"}</h3>
+      <h3 id="question-title" class="${isMap && country.name.length > 24 ? "long-country" : ""}" tabindex="-1">${isMap ? `Find <em>${escape(country.name)}</em>` : "Whose flag is this?"}</h3>
       <p>${isMap ? escape(regionName(state.region === "world" ? country.region : state.region)) : "Match the countryball to its country."}</p>
     </div>${question.result ? "" : `<div id="question-timer" class="question-timer"></div>`}</div>
     ${isMap ? launchMarkup(question, country) : flagMarkup(question)}
@@ -503,11 +521,12 @@ function feedback(question) {
 function roundMarkup() {
   const played = round.questions.length;
   const emptyTitle = state.region === "world" ? "Your review list is clear" : `No misses in ${regionName(state.region)}`;
+  const restartLabel = state.review ? `Back to ${currentMode().label}` : "Play another round";
   return `<div class="empty-panel">
     <span class="round-trophy">${icon(played ? "award" : "book", 39)}</span>
     <h3 id="question-title" tabindex="-1">${played ? "Round complete!" : escape(emptyTitle)}</h3>
     <p>${played ? `You got ${round.correct} of ${played} right and earned ${formatPoints(round.points)} points.` : "Missed questions appear here for extra practice."}</p>
-    <button class="primary" type="button" id="restart">${played ? "Play another round" : "Start practice"}</button>
+    <button class="primary" type="button" id="restart">${restartLabel}</button>
   </div>`;
 }
 
@@ -592,7 +611,7 @@ function renderProgress() {
   const learned = atlas.countries.filter(country => studied(progress, country.id)).length;
   const complete = atlas.countries.filter(country => mastered(progress, country.id)).length;
   const { due, nextDue } = practiceSummary(atlas.countries, progress);
-  const missed = reviewBank(atlas.countries, progress).length;
+  const missed = modes.map(mode => ({ ...mode, count: reviewBank(atlas.countries, progress, { kind: mode.id }).length }));
   screen.innerHTML = `<section class="page-heading"><h1>Your passport</h1><p>Recall both the location and flag without hints on three separate reviews to master a country.</p></section>
     <div class="stats-grid">
       ${[
@@ -617,18 +636,22 @@ function renderProgress() {
       <button class="primary" type="button" id="practice-now">Start practice</button>
     </section>
     <section class="panel review-card">
-      <div><h2>Review list</h2><p>${missed ? `${missed} missed ${missed === 1 ? "question" : "questions"} to try again.` : "Missed questions will appear here."}</p></div>
-      ${missed ? `<button class="primary" type="button" id="review-now">Start review</button>` : ""}
+      <div><h2>Review misses</h2><p>${missed.some(mode => mode.count) ? "Choose which skill to review." : "Missed questions will appear here."}</p></div>
+      <div class="review-actions">${missed.filter(mode => mode.count).map(mode => `<button class="primary" type="button" data-review-kind="${mode.id}">
+        Review ${mode.id === "map" ? "locations" : "flags"} (${mode.count})
+      </button>`).join("")}</div>
     </section>`;
-  screen.querySelector("#review-now")?.addEventListener("click", () => {
-    state.mode = "review";
-    state.region = "world";
-    location.hash = "play";
-    if (state.started) startRound();
-  });
+  for (const button of screen.querySelectorAll("[data-review-kind]")) {
+    button.addEventListener("click", () => {
+      state.mode = button.dataset.reviewKind;
+      state.review = true;
+      state.region = "world";
+      location.hash = "play";
+      if (state.started) startRound();
+    });
+  }
   screen.querySelector("#practice-now").addEventListener("click", () => {
-    state.mode = "practice";
-    state.region = "world";
+    state.review = false;
     location.hash = "play";
     if (state.started) startRound();
   });

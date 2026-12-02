@@ -62,7 +62,9 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
     </div>
     <div class="settings-row">
       <label for="settings-sfx">Sound effects</label>
-      <input class="settings-switch" id="settings-sfx" type="checkbox" role="switch">
+      <label class="settings-switch-control" for="settings-sfx">
+        <input class="settings-switch" id="settings-sfx" type="checkbox" role="switch">
+      </label>
     </div>
     <div class="settings-actions">
       <button class="settings-done primary" type="submit">Done</button>

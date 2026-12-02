@@ -39,10 +39,12 @@ export function mastered(progress, id) {
   return kinds.every(kind => (country?.[kind]?.stage ?? 0) >= masteryStage);
 }
 
-export function reviewBank(countries, progress) {
-  return countries.flatMap(country => kinds
-    .filter(kind => progress.countries[country.id]?.[kind]?.missed)
-    .map(kind => ({ id: country.id, kind })));
+export function reviewBank(countries, progress, { kind } = {}) {
+  const skills = kind === undefined ? kinds : kinds.filter(skill => skill === kind);
+  const ids = [...new Set(countries.map(country => country.id))];
+  return ids.flatMap(id => skills
+    .filter(skill => progress.countries[id]?.[skill]?.missed)
+    .map(skill => ({ id, kind: skill })));
 }
 
 export function practiceSummary(countries, progress, { now = Date.now() } = {}) {
@@ -74,52 +76,25 @@ export function shuffle(items) {
   return result;
 }
 
-function practiceRound(countries, progress, intro, now) {
-  const pending = shuffle(countries.flatMap(({ id }) => kinds.map(kind => {
-    const stats = progress.countries[id]?.[kind];
+export function createRound(countries, mode, progress, { intro = false, now = Date.now(), reviewKind = "map" } = {}) {
+  if (mode === "review") return shuffle(reviewBank(countries, progress, { kind: reviewKind })).slice(0, roundSize);
+  if (!kinds.includes(mode)) return [];
+
+  const ids = [...new Set(countries.map(country => country.id))];
+  const ordered = shuffle(ids.map(id => {
+    const stats = progress.countries[id]?.[mode];
     const dueAt = stats?.dueAt ?? 0;
     const priority = !stats ? 1 : dueAt <= now ? 0 : 2;
-    return { id, kind, priority, dueAt, missed: stats?.missed ?? false, last: stats?.last ?? 0 };
-  }))).sort((a, b) =>
+    return { id, priority, dueAt, missed: stats?.missed ?? false, last: stats?.last ?? 0 };
+  })).sort((a, b) =>
     a.priority - b.priority || a.dueAt - b.dueAt || Number(b.missed) - Number(a.missed) || a.last - b.last
   );
 
-  const questions = [];
-  while (questions.length < roundSize && pending.length) {
-    let index = 0;
-    if (intro && questions.length === 0) {
-      index = Math.max(0, pending.findIndex(card => card.id === "BR" && card.kind === "map"));
-    }
-    const previous = questions.at(-1);
-    if (previous) {
-      const shouldMix = questions.length === 2 && questions[0].kind === previous.kind;
-      const alternate = pending.findIndex(card => card.kind !== previous.kind && card.id !== previous.id &&
-        (shouldMix || card.priority === pending[0].priority));
-      if (alternate !== -1) index = alternate;
-      else if (pending[0].id === previous.id) {
-        const differentCountry = pending.findIndex(card => card.id !== previous.id && card.priority === pending[0].priority);
-        if (differentCountry !== -1) index = differentCountry;
-      }
-    }
-    const [{ id, kind }] = pending.splice(index, 1);
-    questions.push({ id, kind });
+  if (intro && mode === "map" && ordered[0]?.priority === 1) {
+    const brazil = ordered.findIndex(country => country.id === "BR" && country.priority === 1);
+    if (brazil > 0) ordered.unshift(ordered.splice(brazil, 1)[0]);
   }
-  return questions;
-}
-
-export function createRound(countries, mode, progress, { intro = false, now = Date.now() } = {}) {
-  if (mode === "practice") return practiceRound(countries, progress, intro, now);
-  if (mode === "review") return shuffle(reviewBank(countries, progress)).slice(0, roundSize);
-
-  const ordered = shuffle(countries).sort((a, b) => {
-    const seen = id => progress.countries[id]?.[mode]?.last ?? 0;
-    return seen(a.id) - seen(b.id);
-  });
-  if (intro && mode === "map" && ordered.some(country => country.id === "BR")) {
-    const brazil = ordered.findIndex(country => country.id === "BR");
-    [ordered[0], ordered[brazil]] = [ordered[brazil], ordered[0]];
-  }
-  return ordered.slice(0, roundSize).map(country => ({ id: country.id, kind: mode }));
+  return ordered.slice(0, roundSize).map(({ id }) => ({ id, kind: mode }));
 }
 
 // These designs can look identical at the size and proportions used in the quiz.
