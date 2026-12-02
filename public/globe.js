@@ -6,6 +6,9 @@ const d3 = globalThis.d3;
 const sphere = { type: "Sphere" };
 const grid = d3.geoGraticule().step([20, 20])();
 const caches = new WeakMap();
+const flagImages = new Map();
+const flagPalettes = new Map();
+const residueOutline = new Path2D("M-17 0C-20-1-14-4-10-4C-8-7-4-6-1-5C2-6 5-5 8-4C12-5 16-3 18-2C22 0 17 3 12 3C10 6 5 4 2 5C-2 7-6 3-9 5C-12 5-12 2-16 3C-21 3-20 1-17 0Z");
 const orbitCentres = {
   Africa: [22, 4],
   Asia: [85, 29],
@@ -30,6 +33,44 @@ const palettes = {
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const longitude = value => ((value + 180) % 360 + 360) % 360 - 180;
+
+function sampleFlagColors(image) {
+  if (!image.complete || !image.naturalWidth) return undefined;
+  if (new URL(image.currentSrc || image.src).origin !== location.origin) return undefined;
+  try {
+    const sample = document.createElement("canvas");
+    sample.width = 28;
+    sample.height = 20;
+    const context = sample.getContext("2d", { willReadFrequently: true });
+    if (!context) return undefined;
+    context.drawImage(image, 0, 0, sample.width, sample.height);
+    const { data } = context.getImageData(0, 0, sample.width, sample.height);
+    const buckets = new Map();
+    for (let offset = 0; offset < data.length; offset += 4) {
+      if (data[offset + 3] < 220) continue;
+      const [red, green, blue] = data.subarray(offset, offset + 3);
+      const key = (red >> 5) * 64 + (green >> 5) * 8 + (blue >> 5);
+      const bucket = buckets.get(key) ?? { count: 0, red: 0, green: 0, blue: 0 };
+      bucket.count++;
+      bucket.red += red;
+      bucket.green += green;
+      bucket.blue += blue;
+      buckets.set(key, bucket);
+    }
+    const colors = [];
+    for (const { count, red, green, blue } of [...buckets.values()].sort((a, b) => b.count - a.count)) {
+      if (count < 8 && colors.length) break;
+      const color = [red, green, blue].map(value => Math.round(value / count));
+      if (colors.some(other => Math.hypot(...other.map((value, index) => value - color[index])) < 64)) continue;
+      colors.push(color);
+      if (colors.length === 3) break;
+    }
+    return colors.length ? colors.map(color => `#${color.map(channel => channel.toString(16).padStart(2, "0")).join("")}`) : undefined;
+  } catch {
+    // A blocked image readback must not interrupt the launch or dirty the globe canvas.
+    return undefined;
+  }
+}
 
 /** Natural Earth SVG winding is clockwise for exteriors in viewport space. */
 function convertPath(path) {
@@ -130,13 +171,14 @@ export function mountGlobe(host, atlas, {
   let frame = null;
   let motion;
   let paint;
+  let residue;
   let route;
   let locked = false;
   let changed = true;
   let moved = false;
   let destroyed = false;
   const pointers = new Map();
-  const loadedFlags = new Map();
+  const watchedFlags = new Set();
 
   function schedule() {
     if (frame === null && !destroyed) frame = requestAnimationFrame(render);
@@ -197,12 +239,87 @@ export function mountGlobe(host, atlas, {
   }
 
   function flagImage(id) {
-    if (loadedFlags.has(id)) return loadedFlags.get(id);
-    const image = new Image();
-    image.onload = schedule;
-    image.src = new URL(`./flags/${id.toLowerCase()}.svg`, import.meta.url);
-    loadedFlags.set(id, image);
+    let image = flagImages.get(id);
+    if (!image) {
+      image = new Image();
+      image.src = new URL(`./flags/${id.toLowerCase()}.svg`, import.meta.url);
+      flagImages.set(id, image);
+    }
+    if (!image.complete && !watchedFlags.has(id)) {
+      watchedFlags.add(id);
+      listen(image, "load", schedule, { once: true });
+    }
     return image;
+  }
+
+  function flagPaintColors(id) {
+    if (flagPalettes.has(id)) return flagPalettes.get(id);
+    const image = flagImage(id);
+    if (!image.complete || !image.naturalWidth) return undefined;
+    const colors = sampleFlagColors(image);
+    flagPalettes.set(id, colors);
+    return colors;
+  }
+
+  function leaveResidue(id, position, duration = 0) {
+    if (!position) return;
+    const [lon, lat] = position;
+    const local = d3.geoRotation([-lon, -lat]).invert;
+    residue = {
+      position,
+      east: local([1, 0]),
+      south: local([0, -1]),
+      image: flagImage(id),
+      start: performance.now(),
+      duration: media.matches ? 0 : Math.min(duration, 240)
+    };
+    schedule();
+  }
+
+  function paintResidue(now) {
+    const { position, east, south, image, start, duration } = residue;
+    const progress = duration ? clamp((now - start) / duration, 0, 1) : 1;
+    if (progress === 1) residue.duration = 0;
+    const depth = Math.cos(d3.geoDistance(camera, position));
+    if (depth <= 0) return;
+    const [x, y] = projection(position);
+    const [eastX, eastY] = projection(east);
+    const [southX, southY] = projection(south);
+    const basis = projection.scale() * Math.sin(Math.PI / 180);
+    const settle = 1 - (1 - progress) ** 3;
+    const scale = clamp(.83 + (camera[2] - 1.45) * .16, .72, 1.29);
+
+    ctx.save();
+    // Orient the flattened puddle on the surface so the silhouette follows the globe's curvature.
+    ctx.transform((eastX - x) / basis, (eastY - y) / basis, (southX - x) / basis, (southY - y) / basis, x, y);
+    ctx.rotate(-.13);
+    ctx.scale(scale * (.65 + .35 * settle + .12 * Math.sin(progress * Math.PI)), scale * (1.27 - .27 * settle));
+    ctx.globalAlpha *= clamp(depth * 5, 0, 1);
+
+    ctx.save();
+    ctx.translate(0, 1.5);
+    ctx.fillStyle = "#26223259";
+    ctx.fill(residueOutline);
+    ctx.restore();
+
+    ctx.save();
+    ctx.clip(residueOutline);
+    ctx.globalAlpha *= .9;
+    ctx.fillStyle = "#f7e5b1";
+    ctx.fillRect(-22, -8, 44, 16);
+    if (image.complete && image.naturalWidth) ctx.drawImage(image, -22, -8, 44, 16);
+    ctx.restore();
+
+    ctx.strokeStyle = "#241f32c7";
+    ctx.lineWidth = 1.05;
+    ctx.stroke(residueOutline);
+    ctx.beginPath();
+    ctx.moveTo(-11.5, -.9);
+    ctx.quadraticCurveTo(-8, -3.2, -4.7, -2.5);
+    ctx.strokeStyle = "#fff9e8b3";
+    ctx.lineWidth = .85;
+    ctx.stroke();
+    ctx.restore();
   }
 
   function tracePaint(country, isBadge, x, y) {
@@ -296,6 +413,7 @@ export function mountGlobe(host, atlas, {
       if (country.id !== paint?.country.id && country.id !== marked) dot(country.position, camera[2] >= 1.5 ? 3 : 2.45, "#fff1c7");
     }
     if (paint) paintFlag(now);
+    if (residue) paintResidue(now);
     if (route) paintRoute();
 
     if (r <= Math.max(width, height) * .88) {
@@ -332,7 +450,7 @@ export function mountGlobe(host, atlas, {
       lastCamera = [...camera];
       onFrame?.(lastCamera);
     }
-    if (motion || paint?.duration) schedule();
+    if (motion || paint?.duration || residue?.duration) schedule();
   }
 
   function geographicAt(clientX, clientY) {
@@ -514,11 +632,15 @@ export function mountGlobe(host, atlas, {
       resize.disconnect();
       theme.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
-      for (const image of loadedFlags.values()) image.onload = null;
       canvas.remove();
+    },
+    flush() {
+      if (frame !== null) cancelAnimationFrame(frame);
+      render(performance.now());
     },
     coordinatesAt: mapPoint,
     hitTest,
+    flagPaintColors,
     setLocked(value) {
       locked = Boolean(value);
       if (locked) {
@@ -543,7 +665,11 @@ export function mountGlobe(host, atlas, {
       if (!country) return;
       const origin = impact ? geographicAt(impact.x, impact.y) : null;
       paint = { country, image: flagImage(countryId), impact: origin, duration: origin && !media.matches ? duration : 0, start: performance.now() };
+      if (origin) leaveResidue(countryId, origin, duration);
       schedule();
+    },
+    showResidue(countryId, atlasPoint) {
+      if (model.countries.has(countryId)) leaveResidue(countryId, unprojectAtlas(atlasPoint));
     },
     showMiss(miss) {
       if (!miss?.origin || !miss.destination) return;

@@ -6,9 +6,9 @@ Learn where countries are and recognize their flags with original Polandball-sty
 
 ## Play in a browser
 
-The first visit opens a short controls guide. In **Practice**, alternate between shooting countryballs home and matching flags. The globe starts zoomed in near each target's region. Drag or swipe to spin Earth and reveal the bottom-right zoom controls. Pull the ball back and release when the dotted ring is on the target. You can also tap the ball and tap a country, or focus the globe and use the arrow keys and Enter.
+Choose a region or study pack before starting. The first visit also shows a short controls guide. In **Practice**, alternate between shooting countryballs home and matching flags. The globe starts zoomed in near each target's region. Drag or swipe to spin Earth and reveal the bottom-right zoom controls. Pull the ball back and release when the dotted ring is on the target. You can also tap the ball and tap a country, or focus the globe and use the arrow keys and Enter.
 
-You have 20 seconds per question. A direct hit or a correct flag is worth 1,000 points. After a map miss, a dashed route shows the distance to the correct country's closest border. Points taper to zero by 3,000 km away. Settings let you switch between kilometers and miles, change the theme, set the volume, or turn off sound effects.
+You have 20 seconds per question. A direct hit or a correct flag is worth 1,000 points. A direct hit leaves a dab of flag-colored paint where the ball lands. After a map miss, a dashed route shows the distance to the correct country's closest border. Points taper to zero by 3,000 km away. Settings let you switch between kilometers and miles, change the theme, set the volume, or turn off sound effects.
 
 Practice brings missed and hinted questions back to help you remember them. The Atlas and passport are available between rounds. Your progress and preferences are saved in the current browser.
 

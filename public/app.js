@@ -11,7 +11,7 @@ import { distanceToCountry, pointsForDistance } from "./distance.js";
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
 const numbers = new Intl.NumberFormat();
-const state = { started: Boolean(progress.globeIntroSeen), mode: "practice", region: "world", atlasRegion: "world", atlasQuery: "", atlasId: null };
+const state = { started: false, startRegion: "", mode: "practice", region: "world", atlasRegion: "world", atlasQuery: "", atlasId: null };
 const modes = [
   { id: "practice", label: "Practice" },
   { id: "map", label: "Globe Launch" },
@@ -93,7 +93,7 @@ try {
     ...Object.entries(subregions).flatMap(([continent, groups]) => groups.map(group => [group.id, { ...group, continent }])),
     ...packs.map(group => [group.id, group])
   ]);
-  startRound({ intro: progress.answers === 0 });
+  render();
   window.addEventListener("hashchange", render);
 } catch (error) {
   console.error(error);
@@ -125,13 +125,13 @@ function nextQuestion() {
   screen.querySelector("#question-title")?.focus({ preventScroll: true });
 }
 
-function answer(id, { shot = false, timedOut = false, miss = null } = {}) {
+function answer(id, { shot = false, timedOut = false, miss = null, impact = null } = {}) {
   const question = currentQuestion();
   if (!question || question.result || question.hidden?.has(id)) return;
   if (!shot && !timedOut && timer?.pause() <= 0) return answer(null, { timedOut: true });
   const correct = id === question.id;
   const points = timedOut ? 0 : correct ? 1000 : miss ? pointsForDistance(miss.km) : 0;
-  question.result = { id, correct, shot, timedOut, miss, points };
+  question.result = { id, correct, shot, timedOut, miss, impact, points };
   round.points += points;
   progress.points = (progress.points ?? 0) + points;
   if (correct) round.correct++;
@@ -191,24 +191,28 @@ function render() {
   else renderProgress();
 }
 
-function regionOptions(selected) {
+function regionOptions(selected, placeholder) {
   const option = (value, label) => `<option value="${escape(value)}" ${value === selected ? "selected" : ""}>${escape(label)}</option>`;
-  return option("world", "Whole world") + regions.map(region => `
+  const prompt = placeholder
+    ? `<option value="" disabled ${selected ? "" : "selected"}>${escape(placeholder)}</option>`
+    : "";
+  return prompt + option("world", "Whole world") + regions.map(region => `
     <optgroup label="${escape(region)}">
       ${option(region, `All of ${region}`)}
       ${subregions[region].map(group => option(group.id, group.name)).join("")}
     </optgroup>`).join("") + `<optgroup label="Study packs">${packs.map(group => option(group.id, group.name)).join("")}</optgroup>`;
 }
 
-function regionPicker(id, selected, label) {
+function regionPicker(id, selected, label, { placeholder } = {}) {
   return `<label class="select-box" for="${id}">${icon("globe", 17)}
-    <select id="${id}" aria-label="${label}">${regionOptions(selected)}</select>
+    <select id="${id}" aria-label="${escape(label)}" ${placeholder ? "required" : ""}>${regionOptions(selected, placeholder)}</select>
     ${icon("chevron", 16)}
   </label>`;
 }
 
 function renderIntro() {
-  screen.innerHTML = `<section class="cartoon-intro" aria-labelledby="intro-title">
+  const showGuide = !progress.globeIntroSeen;
+  screen.innerHTML = `<section class="cartoon-intro${showGuide ? " intro-first" : ""}" aria-labelledby="intro-title">
     <div class="intro-world-art" aria-hidden="true">
       <div class="intro-orbit"></div>
       <div class="title-world"></div>
@@ -223,16 +227,38 @@ function renderIntro() {
     <div class="intro-copy">
       <h1 id="intro-title">World<span>ball!</span></h1>
       <p class="intro-lede">195 countryballs. Can you send them all home?</p>
-      <ol class="intro-instructions">
-        <li><i>${icon("globe", 24)}</i><div><strong>Spin the globe.</strong> Swipe or drag to find the country and reveal the zoom buttons.</div></li>
-        <li><i>${icon("pin", 24)}</i><div><strong>Pull back and launch.</strong> Aim with the dots, then let go. You can also tap the ball and tap the globe.</div></li>
-        <li><i>${icon("flag", 24)}</i><div><strong>Beat the clock.</strong> You have 20 seconds. In flag rounds, match the ball to its country.</div></li>
-      </ol>
-      <button class="start-game" id="start-game" type="button">${icon("play", 23)} Let’s play!</button>
+      <form class="start-round" id="start-round">
+        <div class="start-region-heading">
+          <label for="start-region">Choose a region to learn</label>
+          <span id="start-region-count" aria-live="polite"></span>
+        </div>
+        ${regionPicker("start-region", state.startRegion, "Choose a region to learn", { placeholder: "Choose a region…" })}
+        ${showGuide ? `<ol class="intro-instructions">
+          <li><i>${icon("globe", 24)}</i><div><strong>Spin the globe.</strong> Swipe or drag to find the country and reveal the zoom buttons.</div></li>
+          <li><i>${icon("pin", 24)}</i><div><strong>Pull back and launch.</strong> Aim with the dots, then let go. You can also tap the ball and tap the globe.</div></li>
+          <li><i>${icon("flag", 24)}</i><div><strong>Beat the clock.</strong> You have 20 seconds. In flag rounds, match the ball to its country.</div></li>
+        </ol>` : ""}
+        <button class="start-game" id="start-game" type="submit" disabled>${icon("play", 23)} Let’s play!</button>
+      </form>
     </div>
   </section>`;
   map = mountGlobe(screen.querySelector(".title-world"), atlas, { initial: [-26, 13, .9], enabled: false });
-  screen.querySelector("#start-game").addEventListener("click", () => {
+  const form = screen.querySelector("#start-round");
+  const select = form.querySelector("#start-region");
+  const button = form.querySelector("#start-game");
+  const regionCount = form.querySelector("#start-region-count");
+  function updateChoice() {
+    state.startRegion = select.value;
+    button.disabled = !state.startRegion;
+    const count = state.startRegion ? regionBank(state.startRegion).length : 0;
+    regionCount.textContent = count ? `${count} ${count === 1 ? "country" : "countries"}` : "";
+  }
+  select.addEventListener("change", updateChoice);
+  updateChoice();
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    if (!select.value) return;
+    state.region = select.value;
     progress.globeIntroSeen = true;
     state.started = true;
     saveProgress(progress);
@@ -381,9 +407,12 @@ function mountPlayMap(question) {
     }
   });
   if (result) {
-    if (result.correct && result.shot) map.showFlag(country.id);
-    else if (result.miss) map.showMiss(result.miss);
+    if (result.correct && result.shot) {
+      map.showFlag(country.id);
+      if (result.impact) map.showResidue(country.id, result.impact);
+    } else if (result.miss) map.showMiss(result.miss);
     else if (!result.correct) map.reveal(country.id);
+    map.flush();
     return;
   }
 
@@ -410,7 +439,9 @@ function mountPlayMap(question) {
       map.setLocked(true);
       arena.classList.add("shot-active");
       for (const button of actions) button.disabled = true;
-      return { playable: true, correct: id === question.id, id, point };
+      const correct = id === question.id;
+      const palette = correct ? map.flagPaintColors?.(question.id) : undefined;
+      return { playable: true, correct, id, point, palette };
     },
     onLaunch() { playSound("launch"); },
     onImpact(result, point) {
@@ -422,7 +453,7 @@ function mountPlayMap(question) {
     },
     onFinish(result) {
       const miss = result.correct ? null : distanceToCountry(country, result.point);
-      answer(result.id, { shot: true, miss });
+      answer(result.id, { shot: true, miss, impact: result.correct ? result.point : null });
     },
     onArmChange(armed) {
       arena.classList.toggle("is-armed", armed);
@@ -593,12 +624,12 @@ function renderProgress() {
     state.mode = "review";
     state.region = "world";
     location.hash = "play";
-    startRound();
+    if (state.started) startRound();
   });
   screen.querySelector("#practice-now").addEventListener("click", () => {
     state.mode = "practice";
     state.region = "world";
     location.hash = "play";
-    startRound();
+    if (state.started) startRound();
   });
 }

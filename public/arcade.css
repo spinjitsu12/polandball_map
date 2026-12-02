@@ -108,11 +108,40 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
 }
 .intro-copy h1 span { color: var(--sun); }
 .intro-lede { font: clamp(1.3rem, 2.4vw, 1.85rem)/1.12 var(--hand); color: #d9ecff; }
+.start-round {
+  display: grid;
+  width: min(100%, 470px);
+  gap: 8px;
+  margin-top: 18px;
+}
+.start-region-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3px 10px;
+}
+.start-region-heading label { color: var(--cream); font: 1.33rem/1.1 var(--hand); }
+.start-region-heading span { color: #d9ecff; font-size: .84rem; }
+.start-round .select-box {
+  min-height: 46px;
+  color: var(--arcade-ink);
+  border: 2px solid #19283e;
+  border-radius: 11px 8px 10px 7px;
+  background: var(--cream) var(--grain);
+  box-shadow: 2px 3px #152745;
+}
+.start-round .select-box select {
+  min-height: 44px;
+  color: inherit;
+  font: 1.3rem/1 var(--hand);
+}
+.start-round .select-box select:invalid { color: #435476; }
 .intro-instructions {
   display: grid;
   gap: 8px;
   max-width: 470px;
-  margin: 18px 0 21px;
+  margin: 5px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -147,8 +176,10 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
 .start-game {
   display: inline-flex;
   align-items: center;
+  justify-self: start;
   min-height: 55px;
   gap: 9px;
+  margin-top: 7px;
   padding: 8px 23px;
   color: #2b2a3c;
   border: 2.5px solid #182942;
@@ -158,8 +189,9 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   font: 1.9rem/1 var(--hand);
   transform: rotate(-1.5deg);
 }
-.start-game:hover { background-color: #ffebac; transform: rotate(0); }
-.start-game:active { transform: translate(2px, 2px); box-shadow: 1px 3px #162138; }
+.start-game:disabled { opacity: .65; cursor: not-allowed; }
+.start-game:not(:disabled):hover { background-color: #ffebac; transform: rotate(0); }
+.start-game:not(:disabled):active { transform: translate(2px, 2px); box-shadow: 1px 3px #162138; }
 .intro-world-art { grid-area: 1 / 2; position: relative; display: grid; min-width: 0; aspect-ratio: 1; place-items: center; }
 .title-world { width: 100%; height: 100%; position: absolute; inset: 0; pointer-events: none; }
 .globe-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
@@ -427,6 +459,7 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
     padding: calc(63px + var(--safe-top)) var(--screen-gap) calc(22px + var(--safe-bottom));
   }
   .intro-world-art { grid-area: auto; width: min(40vh, 290px, 68vw); }
+  .intro-first .intro-world-art { width: min(33svh, 245px, 63vw); }
   .intro-copy {
     grid-area: auto;
     display: flex;
@@ -436,7 +469,8 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   }
   .intro-copy h1 { margin-bottom: 11px; font-size: clamp(4.2rem, 13.3vw, 6.2rem); transform-origin: center; }
   .intro-copy .intro-lede { text-align: center; font-size: clamp(1.2rem, 4.6vw, 1.6rem); }
-  .intro-instructions { margin-block: 12px 14px; }
+  .start-round { margin-top: 13px; }
+  .start-game { justify-self: center; }
   .intro-instructions li { padding: 7px 8px; font-size: .86rem; }
   .arcade-hud { inset-block-start: calc(57px + var(--safe-top)); }
   .arcade-game .prompt { top: calc(104px + var(--safe-top)); }

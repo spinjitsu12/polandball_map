@@ -1,7 +1,6 @@
 const svgNamespace = "http://www.w3.org/2000/svg";
 const pullThreshold = 7;
 const maximumPull = 112;
-const flightDuration = 245;
 const splatDuration = 300;
 const reboundDuration = 385;
 const inkShape = "M-3-14Q1-22 5-14Q7-8 14-11Q23-13 17-5Q11-1 18 4Q26 12 16 11Q9 9 7 16Q4 24-2 16Q-6 8-12 13Q-21 19-19 9Q-17 4-22 2Q-30-3-19-6Q-11-6-13-13Q-17-21-7-17Z";
@@ -13,6 +12,9 @@ const drops = [
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const easeOut = value => 1 - (1 - value) ** 3;
 const easeInOut = value => value < .5 ? 2 * value * value : 1 - 2 * (1 - value) ** 2;
+const mix = (a, b, time) => a + (b - a) * time;
+const degrees = 180 / Math.PI;
+const snap = .12;
 
 function svgElement(name, attributes) {
   const node = document.createElementNS(svgNamespace, name);
@@ -20,31 +22,45 @@ function svgElement(name, attributes) {
   return node;
 }
 
-function curveBetween(fromX, fromY, x, y, curve = {}) {
+function curveBetween(fromX, fromY, x, y, baseX, baseY, curve = {}) {
+  const dx = x - fromX;
+  const dy = y - fromY;
+  const pullX = baseX - fromX;
+  const pullY = baseY - fromY;
+  const pulled = Math.hypot(pullX, pullY) > 3;
+  const lift = Math.min(56, 16 + Math.abs(dy) * .1);
   curve.fromX = fromX;
   curve.fromY = fromY;
-  curve.controlX = (fromX + x) * .5 + (x - fromX) * .045;
-  curve.controlY = (fromY + y) * .5 - Math.min(58, 23 + Math.abs(y - fromY) * .13);
+  curve.firstX = fromX + (pulled ? pullX * 1.32 : dx * .22);
+  curve.firstY = fromY + (pulled ? pullY * 1.32 : dy * .22 - lift * .45);
+  curve.secondX = fromX + dx * .73;
+  curve.secondY = fromY + dy * .73 - lift;
   curve.x = x;
   curve.y = y;
   return curve;
 }
 
-function sampleCurve(curve, progress, sprite, width, height, rotation) {
+function sampleCurve(curve, progress, sample) {
   const remaining = 1 - progress;
-  const a = remaining * remaining;
-  const b = 2 * progress * remaining;
-  const c = progress * progress;
-  drawBall(
-    sprite,
-    curve.fromX * a + curve.controlX * b + curve.x * c,
-    curve.fromY * a + curve.controlY * b + curve.y * c,
-    width, height, rotation
-  );
+  const a = remaining ** 3;
+  const b = 3 * remaining * remaining * progress;
+  const c = 3 * remaining * progress * progress;
+  const d = progress ** 3;
+  sample.x = curve.fromX * a + curve.firstX * b + curve.secondX * c + curve.x * d;
+  sample.y = curve.fromY * a + curve.firstY * b + curve.secondY * c + curve.y * d;
+  const first = remaining * remaining;
+  const middle = 2 * remaining * progress;
+  const last = progress * progress;
+  const dx = (curve.firstX - curve.fromX) * first + (curve.secondX - curve.firstX) * middle + (curve.x - curve.secondX) * last;
+  const dy = (curve.firstY - curve.fromY) * first + (curve.secondY - curve.firstY) * middle + (curve.y - curve.secondY) * last;
+  const length = Math.hypot(dx, dy) || 1;
+  sample.dx = dx / length;
+  sample.dy = dy / length;
+  sample.angle = Math.atan2(dy, dx) * degrees;
 }
 
-function drawBall(sprite, x, y, width = 1, height = width, rotation = 0) {
-  sprite.style.transform = `translate3d(${x}px,${y}px,0) translate(-50%,-50%) rotate(${rotation}deg) scale(${width},${height})`;
+function drawBall(sprite, x, y, width = 1, height = width, rotation = 0, axis = 0) {
+  sprite.style.transform = `translate3d(${x}px,${y}px,0) translate(-50%,-50%) rotate(${axis}deg) scale(${width},${height}) rotate(${rotation - axis}deg)`;
 }
 
 /**
@@ -54,6 +70,7 @@ function drawBall(sprite, x, y, width = 1, height = width, rotation = 0) {
 export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onLaunch, onImpact, onFinish, onArmChange, onNotice }) {
   const field = arena.querySelector(".map-stage");
   const art = tray.querySelector("[data-launch-art], .countryball") ?? tray.firstElementChild;
+  const fork = arena.querySelector(".launch-fork");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const events = new AbortController();
   const listen = (node, name, handler, options) => node.addEventListener(name, handler, { ...options, signal: events.signal });
@@ -72,18 +89,24 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
   });
   guide.append(line, reticle);
 
+  const elastic = svgElement("g", { class: "launch-elastic", display: "none", fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" });
+  const band = svgElement("path", { stroke: "var(--launch-band, #5c3549)", "stroke-width": 4.5 });
+  const glint = svgElement("path", { stroke: "#ffc785", "stroke-width": 1.25, opacity: .82 });
+  elastic.append(band, glint);
+  const streak = svgElement("path", { class: "launch-streak", fill: "#fff9ea", display: "none" });
+
   const splash = svgElement("g", { class: "launch-splash", display: "none" });
   const ring = svgElement("circle", { r: 12, fill: "none", stroke: "#fff9eb", "stroke-width": "2" });
-  const puddle = svgElement("path", { d: inkShape, fill: "var(--launch-splash-ink, #4289fb)", stroke: "#fff8e7", "stroke-width": "1.5" });
+  const puddle = svgElement("path", { d: inkShape, fill: "var(--impact-primary, var(--launch-splash-ink, #4289fb))", stroke: "#fff8e7", "stroke-width": "1.5" });
   const spray = svgElement("g", {});
   for (const [index, [cx, cy, r]] of drops.entries()) {
     spray.append(svgElement("circle", {
-      class: "launch-droplet", cx, cy, r, fill: index % 2 ? "var(--launch-splash-spark, #ffb764)" : "var(--launch-splash-ink, #4289fb)",
+      class: "launch-droplet", cx, cy, r, fill: index % 2 ? "var(--impact-secondary, var(--launch-splash-spark, #ffb764))" : "var(--impact-primary, var(--launch-splash-ink, #4289fb))",
       stroke: "#fff8e7", "stroke-width": ".75"
     }));
   }
   splash.append(ring, spray, puddle);
-  overlay.append(guide, splash);
+  overlay.append(guide, elastic, streak, splash);
 
   let frameId = null;
   let layout;
@@ -95,6 +118,8 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
   let sprite;
   let artVisibility = "";
   const aimCurve = {};
+  const sample = {};
+  const held = {};
 
   setState("idle");
 
@@ -114,6 +139,9 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
     const map = field.getBoundingClientRect();
     const layer = overlay.getBoundingClientRect();
     const ball = art.getBoundingClientRect();
+    const forkMatrix = fork?.getScreenCTM();
+    const ballX = ball.left + ball.width / 2;
+    const ballY = ball.top + ball.height / 2;
     overlay.setAttribute("viewBox", `0 0 ${Math.max(1, layer.width)} ${Math.max(1, layer.height)}`);
     layout = {
       left: layer.left,
@@ -122,9 +150,13 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
       fieldRight: map.right,
       fieldTop: map.top,
       fieldBottom: map.bottom,
-      ballX: ball.left + ball.width / 2,
-      ballY: ball.top + ball.height / 2,
+      ballX,
+      ballY,
       ballSize: art.offsetWidth || ball.width,
+      leftForkX: forkMatrix ? 18 * forkMatrix.a + 17 * forkMatrix.c + forkMatrix.e : ballX - ball.width * .42,
+      leftForkY: forkMatrix ? 18 * forkMatrix.b + 17 * forkMatrix.d + forkMatrix.f : ballY,
+      rightForkX: forkMatrix ? 61 * forkMatrix.a + 17 * forkMatrix.c + forkMatrix.e : ballX + ball.width * .42,
+      rightForkY: forkMatrix ? 61 * forkMatrix.b + 17 * forkMatrix.d + forkMatrix.f : ballY,
       viewportWidth: document.documentElement.clientWidth,
       viewportHeight: document.documentElement.clientHeight
     };
@@ -196,31 +228,100 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
     return x >= layout.fieldLeft && x <= layout.fieldRight && y >= layout.fieldTop && y <= layout.fieldBottom;
   }
 
+  function drawBand(x, y, opacity = 1) {
+    const { left, top, leftForkX, leftForkY, rightForkX, rightForkY } = layout;
+    const geometry = `M${leftForkX - left},${leftForkY - top} L${x - left},${y - top} ${rightForkX - left},${rightForkY - top}`;
+    band.setAttribute("d", geometry);
+    glint.setAttribute("d", geometry);
+    elastic.setAttribute("opacity", opacity);
+    elastic.removeAttribute("display");
+  }
+
+  function pullPose(x, y, pose) {
+    const offsetX = x - layout.ballX;
+    const tension = clamp(Math.hypot(offsetX, y - layout.ballY) / 75, 0, 1);
+    pose.width = 1 + tension * .045;
+    pose.height = 1 - tension * .075;
+    pose.angle = clamp(offsetX * .29, -23, 23);
+  }
+
   function drawAim() {
     pullDestination(drag);
-    const path = curveBetween(drag.fromX, drag.fromY, drag.targetX, drag.targetY, aimCurve);
+    const { left, top, ballX, ballY } = layout;
+    const path = curveBetween(drag.fromX, drag.fromY, drag.targetX, drag.targetY, ballX, ballY, aimCurve);
     const ready = inField(path.x, path.y) && (canAim?.(path.x, path.y) ?? true);
-    drawBall(makeSprite(), path.fromX, path.fromY, 1, 1, clamp((path.fromX - layout.ballX) * .3, -25, 25));
-    line.setAttribute("d", `M${path.fromX - layout.left},${path.fromY - layout.top} Q${path.controlX - layout.left},${path.controlY - layout.top} ${path.x - layout.left},${path.y - layout.top}`);
-    reticle.setAttribute("cx", path.x - layout.left);
-    reticle.setAttribute("cy", path.y - layout.top);
+    pullPose(path.fromX, path.fromY, held);
+    drawBall(makeSprite(), path.fromX, path.fromY, held.width, held.height, held.angle);
+    drawBand(path.fromX, path.fromY + 3);
+    line.setAttribute("d", `M${path.fromX - left},${path.fromY - top} C${path.firstX - left},${path.firstY - top} ${path.secondX - left},${path.secondY - top} ${path.x - left},${path.y - top}`);
+    reticle.setAttribute("cx", path.x - left);
+    reticle.setAttribute("cy", path.y - top);
     reticle.setAttribute("data-ready", String(ready));
     guide.setAttribute("opacity", ready ? "1" : ".48");
     guide.removeAttribute("display");
   }
 
+  function drawStreak(time) {
+    const opacity = clamp((time - .1) * 4, 0, .82) * (1 - time ** 3);
+    if (opacity <= 0) {
+      streak.setAttribute("display", "none");
+      return;
+    }
+    const { ballSize, left, top } = layout;
+    const { dx, dy } = sample;
+    const x = sample.x - left - dx * ballSize * .28;
+    const y = sample.y - top - dy * ballSize * .28;
+    const length = ballSize * (1.08 + time * .49);
+    const halfWidth = ballSize * .1;
+    const endX = x - dx * length, endY = y - dy * length;
+    const midX = mix(x, endX, .64), midY = mix(y, endY, .64);
+    streak.setAttribute("d", `M${x - dy * halfWidth},${y + dx * halfWidth} Q${midX - dy * halfWidth * .48},${midY + dx * halfWidth * .48} ${endX},${endY} Q${midX + dy * halfWidth * .27},${midY - dx * halfWidth * .27} ${x + dy * halfWidth},${y - dx * halfWidth} Z`);
+    streak.setAttribute("opacity", opacity);
+    streak.removeAttribute("display");
+  }
+
+  function drawFlight(current, time) {
+    // Start from rest, then move at full speed once the released band has snapped.
+    const travel = (time < snap ? time * time / (2 * snap) : time - snap / 2) / (1 - snap / 2);
+    sampleCurve(current.outgoing, travel, sample);
+    if (current.noMotion) {
+      elastic.setAttribute("display", "none");
+      drawBall(sprite, sample.x, sample.y, current.held.width, current.held.height, current.held.angle);
+      return;
+    }
+    const lift = easeOut(clamp(time / .28, 0, 1));
+    const contact = current.contact;
+    contact.width = mix(current.held.width, 1.23 - .19 * time ** 5, lift);
+    contact.height = mix(current.held.height, .87 - .04 * time, lift);
+    contact.angle = current.held.angle + current.spin * (time * time * (3 - 2 * time));
+    contact.axis = sample.angle;
+    drawBall(sprite, sample.x, sample.y, contact.width, contact.height, contact.angle, contact.axis * lift);
+    const pullEnd = current.bandRelease;
+    if (pullEnd && travel < pullEnd) {
+      drawBand(sample.x, sample.y + 3);
+    } else if (pullEnd && travel < pullEnd + .19) {
+      const recoil = (travel - pullEnd) / .19;
+      const snapback = Math.sin(recoil * Math.PI * 2) * (1 - recoil) * 15;
+      drawBand(layout.ballX + sample.dx * snapback, layout.ballY + sample.dy * snapback, 1 - recoil * .84);
+    } else elastic.setAttribute("display", "none");
+    drawStreak(time);
+  }
+
   function drawSplat(elapsed) {
     const t = clamp(elapsed / splatDuration, 0, 1);
+    const squeeze = easeOut(Math.min(1, t * 6.1));
+    const { contact } = shot;
     const badgeScale = .25 + easeOut(Math.min(1, t * 3.2)) * 1.12 - t * .31;
     splash.setAttribute("transform", `translate(${shot.point.x - layout.left} ${shot.point.y - layout.top})`);
-    puddle.setAttribute("transform", `scale(${badgeScale})`);
+    puddle.setAttribute("transform", `scale(${badgeScale * (1.34 - t * .21)},${badgeScale * (.55 + t * .32)})`);
     puddle.setAttribute("opacity", Math.max(0, 1 - t * 1.35));
     spray.setAttribute("transform", `scale(${.2 + easeOut(t) * 1.22}) translate(0 ${t * t * 9})`);
     spray.setAttribute("opacity", Math.max(0, 1 - t * 1.06));
     ring.setAttribute("transform", `scale(${.55 + t * 2.65})`);
     ring.setAttribute("opacity", Math.max(0, .85 - t * 1.55));
-    drawBall(sprite, shot.point.x, shot.point.y, 1.4 + t * .5, Math.max(.14, .42 - t * .8));
-    sprite.style.opacity = Math.max(0, 1 - t * 4.6);
+    drawBall(sprite, shot.point.x, shot.point.y, mix(contact.width, 1.62, squeeze),
+      mix(contact.height, .23, squeeze), mix(contact.angle, contact.angle * .2, squeeze), mix(contact.axis, 0, squeeze));
+    sprite.style.opacity = 1 - clamp((t - .035) * 4.5, 0, 1);
   }
 
   function render(now) {
@@ -237,10 +338,11 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
     const elapsed = Math.max(0, now - current.started);
     if (current.impactAt === null) {
       const t = clamp(elapsed / current.duration, 0, 1);
-      const progress = t * (.45 + t * .55);
-      sampleCurve(current.outgoing, progress, sprite, 1 - .2 * t, 1 - .16 * t, t * 24);
+      drawFlight(current, t);
       if (t === 1) {
         current.impactAt = now;
+        streak.setAttribute("display", "none");
+        elastic.setAttribute("display", "none");
         onImpact?.(current.result, current.point);
         if (shot !== current || destroyed) return;
         if (current.noMotion) {
@@ -248,10 +350,11 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
           return;
         }
         if (current.result.correct) {
+          const palette = current.result.palette;
+          if (palette?.[0]) splash.style.setProperty("--impact-primary", palette[0]);
+          if (palette?.[1]) splash.style.setProperty("--impact-secondary", palette[1]);
           splash.removeAttribute("display");
           drawSplat(0);
-        } else {
-          drawBall(sprite, current.point.x, current.point.y, 1.25, .63);
         }
       }
     } else {
@@ -265,8 +368,14 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
       } else {
         const t = clamp(afterImpact / reboundDuration, 0, 1);
         const progress = easeInOut(clamp((t - .06) / .82, 0, 1));
-        const compression = Math.max(0, 1 - t * 9);
-        sampleCurve(current.returning, progress, sprite, 1 + .25 * compression, 1 - .37 * compression, 100 * Math.sin(progress * Math.PI));
+        const { contact } = current;
+        const bounce = Math.sin(Math.min(1, t * 5.3) * Math.PI);
+        const settle = easeOut(clamp(t * 4, 0, 1));
+        sampleCurve(current.returning, progress, sample);
+        drawBall(sprite, sample.x, sample.y, mix(contact.width, 1, settle) + bounce * .24,
+          mix(contact.height, 1, settle) - bounce * .37,
+          contact.angle * (1 - progress) + current.spin * 1.7 * Math.sin(progress * Math.PI),
+          mix(contact.axis, 0, settle));
         if (t === 1) {
           finish(current);
           return;
@@ -279,6 +388,8 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
   function finish(current) {
     shot = null;
     splash.setAttribute("display", "none");
+    splash.style.removeProperty("--impact-primary");
+    splash.style.removeProperty("--impact-secondary");
     clearSprite();
     setState("idle");
     onFinish?.(current.result, current.point);
@@ -289,7 +400,9 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
     if (!layout || layoutDirty) measure();
     const point = { x, y };
     const result = inField(x, y) && resolveTarget(point);
+    if (destroyed) return false;
     if (!result?.playable) {
+      elastic.setAttribute("display", "none");
       clearSprite();
       setState(armed ? "armed" : "idle");
       onNotice?.("Aim the dotted ring inside the map.");
@@ -299,24 +412,35 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
     const noMotion = reducedMotion.matches;
     const body = makeSprite();
     body.style.opacity = "1";
-    drawBall(body, fromX, fromY);
+    const { ballX, ballY } = layout;
+    const distance = Math.hypot(x - fromX, y - fromY);
+    const pullDistance = Math.hypot(ballX - fromX, ballY - fromY);
+    const initialPose = {};
+    pullPose(fromX, fromY, initialPose);
     shot = {
       point,
       result,
       noMotion,
       started: performance.now(),
-      duration: noMotion ? 55 : flightDuration,
+      duration: noMotion ? 55 : clamp(166 + distance * .125, 184, 245),
       impactAt: null,
-      outgoing: curveBetween(fromX, fromY, x, y),
+      held: initialPose,
+      contact: {},
+      spin: (x < ballX ? -1 : 1) * clamp(36 + distance * .08, 47, 82),
+      bandRelease: pullDistance > 3 ? clamp(pullDistance / distance, .06, .22) : 0,
+      outgoing: curveBetween(fromX, fromY, x, y, ballX, ballY),
       returning: {
         fromX: x,
         fromY: y,
-        controlX: (x + layout.ballX) * .5 + (x < layout.ballX ? -55 : 55),
-        controlY: Math.min(y - 55, (y + layout.ballY) * .5 - 75),
-        x: layout.ballX,
-        y: layout.ballY
+        firstX: x + (x < ballX ? -52 : 52),
+        firstY: y - Math.min(66, Math.max(29, distance * .25)),
+        secondX: mix(x, ballX, .76),
+        secondY: mix(y, ballY, .7),
+        x: ballX,
+        y: ballY
       }
     };
+    drawFlight(shot, 0);
     setArmed(false);
     setState("flight");
     onLaunch?.(result, point);
@@ -374,6 +498,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
   function cancelPull(event) {
     if (drag?.id !== event.pointerId) return;
     resetDrag(event.pointerId);
+    elastic.setAttribute("display", "none");
     clearSprite();
     setState(armed ? "armed" : "idle");
   }
@@ -414,6 +539,8 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
       shot = null;
       clearSprite();
       guide.remove();
+      elastic.remove();
+      streak.remove();
       splash.remove();
       setState("idle");
     }
