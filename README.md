@@ -28,9 +28,11 @@ In GitHub Desktop, choose **File → Add Local Repository**, select the `polandb
 
 ### GitHub Pages
 
-1. On GitHub, open the repository's **Settings → Pages** and choose **GitHub Actions** as the source.
-2. Under **Actions → GitHub Pages**, choose **Run workflow** on `main`.
+1. On GitHub, open the repository's **Settings → Pages**. Under **Build and deployment**, set **Source** to **GitHub Actions**. The repository already includes the workflow.
+2. Under **Actions → Publish Worldball**, choose **Run workflow** on `main`.
 3. Open the published URL under **Settings → Pages** when the workflow finishes. Future pushes to `main` deploy automatically.
+
+If the workflow reports `Get Pages site failed`, complete step 1 before running it again.
 
 [GitHub Pages setup instructions](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 

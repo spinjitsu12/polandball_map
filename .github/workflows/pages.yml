@@ -1,4 +1,4 @@
-name: GitHub Pages
+name: Publish Worldball
 
 on:
   push:
@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   deploy:
+    name: Publish the web game
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
@@ -24,12 +25,18 @@ jobs:
     steps:
       - name: Check out the game
         uses: actions/checkout@v6
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+      - name: Check Pages configuration
+        id: pages
+        uses: actions/configure-pages@v6
+      - name: Show Pages setup link
+        if: ${{ failure() && steps.pages.outcome == 'failure' }}
+        run: |
+          printf 'If the Pages site lookup failed, select **GitHub Actions** under [Settings → Pages](%s/%s/settings/pages), then run **Publish Worldball** on `main`.\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the browser game
-        uses: actions/upload-pages-artifact@v4
+        uses: actions/upload-pages-artifact@v5
         with:
           path: public
       - name: Deploy the browser game
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
