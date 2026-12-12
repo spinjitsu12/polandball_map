@@ -1,4 +1,5 @@
 name: Publish Worldball
+run-name: Publish Worldball
 
 on:
   push:
