@@ -848,6 +848,46 @@ body:not([data-page]) .hero{display:flex}
   cursor: pointer;
 }
 .settings-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
+.region-dialog {
+  width: min(472px, calc(100vw - 28px));
+  max-height: calc(100svh - 24px);
+  padding: 14px;
+}
+.region-dialog[open] { display: flex; flex-direction: column; }
+.region-dialog .settings-header, .region-dialog-footer { flex-shrink: 0; }
+.region-dialog #region-dialog-help { margin: 6px 0 10px; color: var(--soft); }
+.region-dialog-form { display: flex; flex-direction: column; min-height: 0; }
+.region-dialog-list {
+  min-height: 0;
+  max-height: min(53svh, 29rem);
+  padding: 0 6px 2px 2px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.region-dialog-group { min-width: 0; margin: 8px 0; padding: 0; border: 0; }
+.region-dialog-group legend { width: 100%; padding: 5px 0; font-weight: 750; }
+.region-dialog-option {
+  display: grid;
+  grid-template-columns: 25px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px 6px 8px 6px;
+  cursor: pointer;
+}
+.region-dialog-option:hover, .region-dialog-option:has(:checked) {
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--blue) 10%, var(--paper));
+}
+.region-dialog-option input { width: 21px; height: 21px; margin: 0; accent-color: #4363cb; }
+.region-dialog-total { margin: 8px 0 0; color: var(--soft); font-size: .87rem; }
+.region-dialog-actions { gap: 8px; margin-top: 7px; }
+.region-dialog-actions button { min-height: 44px; }
+.region-dialog-actions button:disabled { opacity: .55; cursor: not-allowed; }
 
 :root[data-theme="dark"] {
   --ink: #f1eaf7;

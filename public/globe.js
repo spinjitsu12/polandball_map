@@ -1,6 +1,6 @@
 import "./vendor/d3-array.min.js";
 import "./vendor/d3-geo.min.js";
-import { projectAtlas, unprojectAtlas } from "./distance.js?v=0.2.0";
+import { projectAtlas, unprojectAtlas } from "./distance.js?v=0.3.0";
 
 const d3 = globalThis.d3;
 const sphere = { type: "Sphere" };
@@ -37,6 +37,7 @@ const minZoom = .78;
 const maxZoom = 12;
 const zoomDuration = 205;
 const zoomStep = 1.25;
+const radians = Math.PI / 180;
 const eased = fraction => 1 - (1 - fraction) ** 3;
 
 function sampleFlagColors(image) {
@@ -178,6 +179,7 @@ export function mountGlobe(host, atlas, {
   const ctx = canvas.getContext("2d");
   const projection = d3.geoOrthographic().clipAngle(90).precision(.45);
   const path = d3.geoPath(projection, ctx);
+  const svgPath = d3.geoPath(projection);
   const media = matchMedia("(prefers-reduced-motion: reduce)");
   const events = new AbortController();
   const listen = (node, event, handler, options) => node.addEventListener(event, handler, { ...options, signal: events.signal });
@@ -281,37 +283,43 @@ export function mountGlobe(host, atlas, {
     return colors;
   }
 
-  function leaveResidue(id, position, duration = 0) {
-    if (!position) return;
+  function leaveResidue(country, position, duration = 0) {
+    if (!country?.path || !position) return;
     const [lon, lat] = position;
     const local = d3.geoRotation([-lon, -lat]).invert;
     const residue = {
+      country,
       position,
       east: local([1, 0]),
       south: local([0, -1]),
-      image: flagImage(id),
+      image: flagImage(country.id),
       start: performance.now(),
       duration: media.matches ? 0 : Math.min(duration, 240)
     };
-    residues.set(id, residue);
+    residues.set(country.id, residue);
     animationUntil = Math.max(animationUntil, residue.start + residue.duration);
     schedule();
   }
 
   function paintResidue(residue, now) {
-    const { position, east, south, image, start, duration } = residue;
+    const { country, position, east, south, image, start, duration } = residue;
     const progress = duration ? clamp((now - start) / duration, 0, 1) : 1;
     if (progress === 1) residue.duration = 0;
     const depth = Math.cos(d3.geoDistance(camera, position));
     if (depth <= 0) return;
     const [x, y] = projection(position);
+    if (x < -25 || x > size.width + 25 || y < -25 || y > size.height + 25) return;
     const [eastX, eastY] = projection(east);
     const [southX, southY] = projection(south);
-    const basis = projection.scale() * Math.sin(Math.PI / 180);
+    const radius = projection.scale();
+    const basis = radius * Math.sin(radians);
     const settle = 1 - (1 - progress) ** 3;
-    const scale = clamp(.83 + (camera[2] - 1.45) * .16, .72, 1.29);
+    const scale = Math.min(radius / 520, .95);
 
     ctx.save();
+    ctx.beginPath();
+    path(country.geometry[0]);
+    ctx.clip("evenodd");
     // Orient the flattened puddle on the surface so the silhouette follows the globe's curvature.
     ctx.transform((eastX - x) / basis, (eastY - y) / basis, (southX - x) / basis, (southY - y) / basis, x, y);
     ctx.rotate(-.13);
@@ -355,12 +363,13 @@ export function mountGlobe(host, atlas, {
     const spread = duration ? clamp((now - start) / duration, 0, 1) : 1;
     if (spread >= 1) paint.duration = 0;
     const [[left, top], [right, bottom]] = path.bounds(country.geometry[0]);
-    const small = (!country.path || country.marker && Math.min(right - left, bottom - top) < 12) && visible(country.position);
+    const small = !country.path && visible(country.position);
     if (!small && (!Number.isFinite(left) || left === right || top === bottom)) return;
     const [bx, by] = small ? projection(country.position) : [0, 0];
     const x0 = small ? bx - 9 : left, x1 = small ? bx + 9 : right;
     const y0 = small ? by - 9 : top, y1 = small ? by + 9 : bottom;
     if (x0 > size.width || x1 < 0 || y0 > size.height || y1 < 0) return;
+    if (!small && country.marker && Math.min(x1 - x0, y1 - y0) < 4) dot(country.position, 2.45, "#fff1c7");
     ctx.save();
     tracePaint(country, small, bx, by);
     ctx.clip("evenodd");
@@ -477,11 +486,16 @@ export function mountGlobe(host, atlas, {
     if (motion || now < animationUntil) schedule();
   }
 
-  function geographicAt(clientX, clientY) {
+  function localPoint(clientX, clientY) {
     if (!size) return null;
     const rect = canvas.getBoundingClientRect();
-    const x = (clientX - rect.left) * size.width / rect.width;
-    const y = (clientY - rect.top) * size.height / rect.height;
+    return [(clientX - rect.left) * size.width / rect.width, (clientY - rect.top) * size.height / rect.height];
+  }
+
+  function geographicAt(clientX, clientY) {
+    const point = localPoint(clientX, clientY);
+    if (!point) return null;
+    const [x, y] = point;
     const radius = size.radius * camera[2];
     if (x < 0 || x >= size.width || y < 0 || y >= size.height ||
         (x - size.x) ** 2 + (y - size.y) ** 2 > radius ** 2) return null;
@@ -525,6 +539,41 @@ export function mountGlobe(host, atlas, {
     changed = true;
   }
 
+  function placeGeographic([lon, lat], [x, y], scale) {
+    const radius = size.radius * scale;
+    const east = (x - size.x) / radius;
+    const north = (size.y - y) / radius;
+    const depthSquared = 1 - east ** 2 - north ** 2;
+    const latitudeRadius = Math.cos(lat * radians);
+    if (depthSquared <= 0 || Math.abs(east) >= latitudeRadius) return false;
+
+    // Solve for the north-up camera that keeps this geographic point under the touch midpoint.
+    const yaw = Math.asin(east / latitudeRadius);
+    const farLongitude = Math.cos((lon - camera[0]) * radians) < 0;
+    const offset = farLongitude ? Math.PI - yaw : yaw;
+    const pitch = Math.atan2(Math.sin(lat * radians), latitudeRadius * Math.cos(offset))
+      - Math.atan2(north, Math.sqrt(depthSquared));
+    const latitude = longitude(pitch / radians);
+    if (Math.abs(latitude) > 87) return false;
+    camera = [longitude(lon - offset / radians), latitude, scale];
+    changed = true;
+    return true;
+  }
+
+  function pinch(a, b) {
+    const oldX = (a.appliedX + b.appliedX) / 2;
+    const oldY = (a.appliedY + b.appliedY) / 2;
+    const x = (a.x + b.x) / 2;
+    const y = (a.y + b.y) / 2;
+    const previous = Math.hypot(a.appliedX - b.appliedX, a.appliedY - b.appliedY);
+    const span = Math.hypot(a.x - b.x, a.y - b.y);
+    const scale = previous > 8 && span > 8 ? clamp(camera[2] * span / previous, minZoom, maxZoom) : camera[2];
+    const anchor = geographicAt(oldX, oldY);
+    if (anchor && placeGeographic(anchor, localPoint(x, y), scale)) return;
+    turn(x - oldX, y - oldY);
+    camera[2] = scale;
+  }
+
   function animateZoom(factor) {
     const pending = motion?.type === "zoom" ? motion.target[2] : camera[2];
     const scale = clamp(pending * factor, minZoom, maxZoom);
@@ -544,17 +593,21 @@ export function mountGlobe(host, atlas, {
 
   function applyInput() {
     if (!moved || !pointers.size) return;
-    let dx = 0, dy = 0;
+    const [a, b] = pointers.values();
+    const dx = a.x - a.appliedX;
+    const dy = a.y - a.appliedY;
+    if (b && a.type === "touch" && b.type === "touch") {
+      if (!(dx || dy || b.x !== b.appliedX || b.y !== b.appliedY)) return;
+      pinch(a, b);
+    } else {
+      if (!(dx || dy)) return;
+      turn(dx, dy);
+    }
     for (const pointer of pointers.values()) {
-      dx += pointer.x - pointer.appliedX;
-      dy += pointer.y - pointer.appliedY;
       pointer.appliedX = pointer.x;
       pointer.appliedY = pointer.y;
     }
-    if (dx || dy) {
-      turn(dx / pointers.size, dy / pointers.size);
-      onInteraction?.();
-    }
+    onInteraction?.();
   }
 
   function flyTo(target) {
@@ -576,7 +629,7 @@ export function mountGlobe(host, atlas, {
     if (!pointers.size) moved = false;
     else moved = true;
     const x = event.clientX, y = event.clientY;
-    pointers.set(event.pointerId, { x, y, appliedX: x, appliedY: y });
+    pointers.set(event.pointerId, { x, y, appliedX: x, appliedY: y, type: event.pointerType });
     canvas.setPointerCapture(event.pointerId);
   });
   listen(canvas, "pointermove", event => {
@@ -661,6 +714,15 @@ export function mountGlobe(host, atlas, {
       render(performance.now());
     },
     coordinatesAt: mapPoint,
+    countryOutline(countryId) {
+      const country = model.countries.get(countryId);
+      if (!size || !country?.path) return null;
+      if (changed) configure();
+      const d = svgPath(country.geometry[0]);
+      if (!d) return null;
+      const { left: x, top: y, width, height } = canvas.getBoundingClientRect();
+      return { d, x, y, scaleX: width / size.width, scaleY: height / size.height };
+    },
     hitTest,
     flagPaintColors,
     setLocked(value) {
@@ -689,11 +751,11 @@ export function mountGlobe(host, atlas, {
       const paint = { country, image: flagImage(countryId), impact: origin, duration: origin && !media.matches ? duration : 0, start: performance.now() };
       paints.set(countryId, paint);
       animationUntil = Math.max(animationUntil, paint.start + paint.duration);
-      if (origin) leaveResidue(countryId, origin, duration);
+      if (origin) leaveResidue(country, origin, duration);
       schedule();
     },
     showResidue(countryId, atlasPoint) {
-      if (model.countries.has(countryId)) leaveResidue(countryId, unprojectAtlas(atlasPoint));
+      leaveResidue(model.countries.get(countryId), unprojectAtlas(atlasPoint));
     },
     showMiss(miss) {
       if (!miss?.origin || !miss.destination) return;

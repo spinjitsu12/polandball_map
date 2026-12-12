@@ -118,6 +118,24 @@ export function mountMap(host, source, { bounds, onSelect }) {
     moveView([view[0] + dx / scale, view[1] + dy / scale, view[2], view[3]]);
   }
 
+  function pinch(before, now, other) {
+    const previousSpan = Math.hypot(before[0] - other[0], before[1] - other[1]);
+    const span = Math.hypot(now[0] - other[0], now[1] - other[1]);
+    if (!previousSpan || !span) return;
+    const [left, top, previousWidth, previousHeight] = view;
+    const nextWidth = clamp(previousWidth * previousSpan / span, 4, world[2] * 1.22);
+    const factor = nextWidth / previousWidth;
+    const scale = viewScale();
+    const box = svg.getBoundingClientRect();
+    const insetX = box.left + (width - previousWidth * scale) / 2;
+    const insetY = box.top + (height - previousHeight * scale) / 2;
+    const x = ((before[0] + other[0]) / 2 - insetX) / scale;
+    const y = ((before[1] + other[1]) / 2 - insetY) / scale;
+    const nextX = ((now[0] + other[0]) / 2 - insetX) / scale;
+    const nextY = ((now[1] + other[1]) / 2 - insetY) / scale;
+    moveView([left + x - nextX * factor, top + y - nextY * factor, nextWidth, previousHeight * factor]);
+  }
+
   function hitTest(pointerX, pointerY) {
     if (frame !== null) drawView();
     const hit = document.elementsFromPoint(pointerX, pointerY)
@@ -170,6 +188,11 @@ export function mountMap(host, source, { bounds, onSelect }) {
     if (!before) return;
     const now = [event.clientX, event.clientY];
     pointers.set(event.pointerId, now);
+    if (event.pointerType === "touch" && pointers.size === 2) {
+      const other = [...pointers.entries()].find(([id]) => id !== event.pointerId)[1];
+      pinch(before, now, other);
+      return;
+    }
     const wasMoved = moved;
     moved ||= Math.hypot(now[0] - down[0], now[1] - down[1]) > 5;
     if (!moved) return;

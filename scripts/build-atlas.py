@@ -40,8 +40,8 @@ PACIFIC_FRAME = (110, -49, 208, 14)
 PACIFIC_CONTEXT = (89, -58, 225, 33)
 PACIFIC_MERIDIAN = 160
 
-# Each tuple pairs a familiar practice group with its quiz roster and camera
-# frame. Transcontinental countries and overlapping areas appear once.
+# Each tuple pairs an optional practice group with its quiz roster and camera
+# frame. Countries can appear in at most one subregion of their continent.
 SUBREGIONS = {
     "Africa": (
         ("North Africa", "DZ EG LY MA SD TN", (-18, 8, 40, 38)),
@@ -67,17 +67,14 @@ SUBREGIONS = {
         ("Balkans", "AL BA BG HR GR ME MK RS SI", (12, 33, 30, 48)),
     ),
     "North America": (
-        ("Northern America", "CA US", (-147, 21, -49, 75)),
         ("Mexico & Central America", "BZ CR SV GT HN MX NI PA", (-119, 6, -77, 35)),
         ("Caribbean", "AG BS BB CU DM DO GD HT JM KN LC VC TT", (-87, 8, -58, 28)),
     ),
     "South America": (
         ("Andes", "BO CO EC PE VE", (-94, -25, -56, 15)),
         ("Southern Cone", "AR CL PY UY", (-78, -57, -47, -16)),
-        ("Brazil & the Guianas", "BR GY SR", (-75, -36, -32, 12)),
     ),
     "Oceania": (
-        ("Australia & New Zealand", "AU NZ", (112, -49, 180, -9)),
         ("Melanesia", "FJ PG SB VU", (139, -25, 183, 0)),
         ("Micronesia", "FM KI MH NR PW", (128, -12, 205, 24)),
         ("Polynesia", "WS TO TV", (173, -24, 193, -4)),
@@ -359,14 +356,16 @@ def build_subregions(atlas):
             ids = codes.split()
             left, top, right, bottom = frame_bounds(frame, meridian)
             for country_id in ids:
+                if country_id not in countries:
+                    raise ValueError(f"{country_id} is not a member of {region}.")
+                if country_id not in remaining:
+                    raise ValueError(f"{country_id} appears in more than one {region} practice group.")
                 remaining.remove(country_id)
                 x, y = countries[country_id]["anchor"]
                 if not (left <= x <= right and top <= y <= bottom):
                     raise ValueError(f"{country_id} is outside the {name} camera frame.")
             slug = "-".join(name.lower().replace("&", "").split())
             groups[region].append({"id": slug, "name": name, "countries": ids, "bounds": [left, top, right, bottom]})
-        if remaining:
-            raise ValueError(f"{region} has countries without a practice group: {sorted(remaining)}.")
     return groups
 
 

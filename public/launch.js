@@ -67,7 +67,7 @@ function drawBall(sprite, x, y, width = 1, height = width, rotation = 0, axis = 
  * Points use client coordinates. resolveTarget returns { playable, correct } and
  * may attach game data that is preserved for onImpact and onFinish.
  */
-export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onLaunch, onImpact, onFinish, onArmChange, onNotice }) {
+export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, impactOutline, onLaunch, onImpact, onFinish, onArmChange, onNotice }) {
   const field = arena.querySelector(".map-stage");
   const art = tray.querySelector("[data-launch-art], .countryball") ?? tray.firstElementChild;
   const fork = arena.querySelector(".launch-fork");
@@ -106,7 +106,14 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
     }));
   }
   splash.append(ring, spray, puddle);
-  overlay.append(guide, elastic, streak, splash);
+  const definitions = svgElement("defs", {});
+  const clip = svgElement("clipPath", { id: "launch-splash-clip" });
+  const clipShape = svgElement("path", { "clip-rule": "evenodd" });
+  clip.append(clipShape);
+  definitions.append(clip);
+  const clippedSplash = svgElement("g", { "clip-path": "url(#launch-splash-clip)" });
+  clippedSplash.append(splash);
+  overlay.append(definitions, guide, elastic, streak, clippedSplash);
 
   let frameId = null;
   let layout;
@@ -307,6 +314,17 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
     drawStreak(time);
   }
 
+  function fitSplat(id) {
+    const outline = impactOutline?.(id);
+    if (!outline) {
+      splash.setAttribute("display", "none");
+      return;
+    }
+    clipShape.setAttribute("d", outline.d);
+    clipShape.setAttribute("transform", `translate(${outline.x - layout.left} ${outline.y - layout.top}) scale(${outline.scaleX} ${outline.scaleY})`);
+    splash.removeAttribute("display");
+  }
+
   function drawSplat(elapsed) {
     const t = clamp(elapsed / splatDuration, 0, 1);
     const squeeze = easeOut(Math.min(1, t * 6.1));
@@ -327,7 +345,10 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
   function render(now) {
     frameId = null;
     if (destroyed) return;
-    if (layoutDirty) measure();
+    if (layoutDirty) {
+      measure();
+      if (shot?.impactAt != null && shot.result.correct && !shot.noMotion) fitSplat(shot.result.id);
+    }
 
     if (drag?.moved) {
       drawAim();
@@ -353,7 +374,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
           const palette = current.result.palette;
           if (palette?.[0]) splash.style.setProperty("--impact-primary", palette[0]);
           if (palette?.[1]) splash.style.setProperty("--impact-secondary", palette[1]);
-          splash.removeAttribute("display");
+          fitSplat(current.result.id);
           drawSplat(0);
         }
       }
@@ -541,7 +562,8 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
       guide.remove();
       elastic.remove();
       streak.remove();
-      splash.remove();
+      clippedSplash.remove();
+      definitions.remove();
       setState("idle");
     }
   };

@@ -1,12 +1,13 @@
 import { icon } from "./icons.js";
-import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.2.0";
-import { mountMap } from "./map.js?v=0.2.0";
-import { mountGlobe } from "./globe.js?v=0.2.0";
-import { mountLauncher } from "./launch.js?v=0.2.0";
+import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.3.0";
+import { mountMap } from "./map.js?v=0.3.0";
+import { mountGlobe } from "./globe.js?v=0.3.0";
+import { mountLauncher } from "./launch.js?v=0.3.0";
 import { playSound, unlockSound } from "./sound.js";
-import { setupSettings } from "./settings.js?v=0.2.0";
+import { setupSettings } from "./settings.js?v=0.3.0";
+import { chooseRegions } from "./region-dialog.js?v=0.3.0";
 import { mountQuestionTimer } from "./question-timer.js";
-import { distanceToCountry } from "./distance.js?v=0.2.0";
+import { distanceToCountry } from "./distance.js?v=0.3.0";
 
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
@@ -20,8 +21,7 @@ const modes = [
 
 let atlas;
 let byId;
-let subregions;
-let packs;
+let regionGroups;
 let subregionsById;
 let map;
 let launcher;
@@ -62,20 +62,31 @@ const currentQuestion = () => round?.questions[round.index];
 const currentMode = () => modes.find(mode => mode.id === state.mode);
 
 function regionName(region) {
+  if (Array.isArray(region)) return `${region.length} regions`;
   return region === "world" ? "Whole world" : subregionsById.get(region)?.name ?? region;
 }
 
 function regionBank(region) {
+  if (Array.isArray(region)) return atlas.countries.filter(country => countryInRegion(country, region));
   const subregion = subregionsById.get(region);
   return subregion ? subregion.countries.map(id => byId.get(id)) : bankFor(atlas.countries, region);
 }
 
 function countryInRegion(country, region) {
+  if (Array.isArray(region)) return region.some(group => countryInRegion(country, group));
   const subregion = subregionsById.get(region);
   return subregion ? subregion.countries.includes(country.id) : region === "world" || country.region === region;
 }
 
 function regionalMap(region) {
+  if (Array.isArray(region)) {
+    const frames = region.map(regionalMap);
+    const source = frames[0].source;
+    if (frames.some(frame => frame.source !== source)) return { source: atlas };
+    if (frames.some(frame => !frame.bounds)) return { source };
+    const edges = index => frames.map(frame => frame.bounds[index]);
+    return { source, bounds: [Math.min(...edges(0)), Math.min(...edges(1)), Math.max(...edges(2)), Math.max(...edges(3))] };
+  }
   const subregion = subregionsById.get(region);
   const continent = subregion?.continent ?? region;
   const source = continent === "Oceania" && atlas.pacific ? atlas.pacific : atlas;
@@ -83,14 +94,21 @@ function regionalMap(region) {
 }
 
 async function loadData(file) {
-  const response = await fetch(new URL(`./data/${file}`, import.meta.url));
+  const url = new URL(`./data/${file}`, import.meta.url);
+  url.search = new URL(import.meta.url).search;
+  const response = await fetch(url);
   if (!response.ok) throw new Error(`${file} request failed (${response.status})`);
   return response.json();
 }
 
 try {
-  [atlas, subregions, packs] = await Promise.all([loadData("atlas.json"), loadData("regions.json"), loadData("packs.json")]);
+  const [mapData, subregions, packs] = await Promise.all([loadData("atlas.json"), loadData("regions.json"), loadData("packs.json")]);
+  atlas = mapData;
   byId = new Map(atlas.countries.map(country => [country.id, country]));
+  regionGroups = [
+    ...regions.map(region => ({ label: region, options: [{ id: region, name: `All of ${region}` }, ...subregions[region]] })),
+    { label: "Study packs", options: packs }
+  ];
   subregionsById = new Map([
     ...Object.entries(subregions).flatMap(([continent, groups]) => groups.map(group => [group.id, { ...group, continent }])),
     ...packs.map(group => [group.id, group])
@@ -114,7 +132,10 @@ function startRound({ intro = false } = {}) {
 function prepareQuestion() {
   const question = currentQuestion();
   if (question?.kind === "flag") {
-    question.options = flagChoices(byId.get(question.id), atlas.countries, subregionsById.get(state.region)?.countries);
+    const preferred = Array.isArray(state.region)
+      ? regionBank(state.region).map(country => country.id)
+      : subregionsById.get(state.region)?.countries;
+    question.options = flagChoices(byId.get(question.id), atlas.countries, preferred);
   }
 }
 
@@ -217,16 +238,21 @@ function render() {
   else renderProgress();
 }
 
+function regionOptionValue(region) {
+  return Array.isArray(region) ? "selected-regions" : region;
+}
+
 function regionOptions(selected, placeholder) {
-  const option = (value, label) => `<option value="${escape(value)}" ${value === selected ? "selected" : ""}>${escape(label)}</option>`;
+  const selectedValue = regionOptionValue(selected);
+  const option = (value, label) => `<option value="${escape(value)}" ${value === selectedValue ? "selected" : ""}>${escape(label)}</option>`;
   const prompt = placeholder
     ? `<option value="" disabled ${selected ? "" : "selected"}>${escape(placeholder)}</option>`
     : "";
-  return prompt + option("world", "Whole world") + regions.map(region => `
-    <optgroup label="${escape(region)}">
-      ${option(region, `All of ${region}`)}
-      ${subregions[region].map(group => option(group.id, group.name)).join("")}
-    </optgroup>`).join("") + `<optgroup label="Study packs">${packs.map(group => option(group.id, group.name)).join("")}</optgroup>`;
+  const groups = regionGroups.map(({ label, options }) =>
+    `<optgroup label="${escape(label)}">${options.map(({ id, name }) => option(id, name)).join("")}</optgroup>`
+  ).join("");
+  const combined = Array.isArray(selected) ? option("selected-regions", regionName(selected)) : "";
+  return prompt + option("world", "Whole world") + groups + combined + option("choose-regions", "Choose multiple regions…");
 }
 
 function regionPicker(id, selected, label, { placeholder } = {}) {
@@ -234,6 +260,33 @@ function regionPicker(id, selected, label, { placeholder } = {}) {
     <select id="${id}" aria-label="${escape(label)}" ${placeholder ? "required" : ""}>${regionOptions(selected, placeholder)}</select>
     ${icon("chevron", 16)}
   </label>`;
+}
+
+function connectRegionPicker(select, selected, onSelect, placeholder) {
+  function apply(region) {
+    if (Array.isArray(region) || Array.isArray(selected)) select.innerHTML = regionOptions(region, placeholder);
+    selected = region;
+    onSelect(region);
+  }
+
+  select.addEventListener("change", () => {
+    if (select.value !== "choose-regions") {
+      if (select.value !== "selected-regions") apply(select.value);
+      return;
+    }
+    select.value = regionOptionValue(selected);
+    timer?.pause();
+    chooseRegions({
+      groups: regionGroups,
+      selected: Array.isArray(selected) ? selected : [selected],
+      countCountries: ids => regionBank(ids).length,
+      onClose(ids) {
+        if (!select.isConnected) return;
+        if (ids) apply(ids);
+        if (!screen.querySelector(".shot-active")) timer?.resume();
+      }
+    });
+  });
 }
 
 function modePicker(id) {
@@ -277,7 +330,7 @@ function renderIntro() {
           </div>
         </div>
         ${showGuide ? `<ol class="intro-instructions">
-          <li><i>${icon("globe", 24)}</i><div><strong>Spin the globe.</strong> Drag, swipe, or scroll with two fingers. Tap or move the globe to reveal the zoom buttons.</div></li>
+          <li><i>${icon("globe", 24)}</i><div><strong>Explore the globe.</strong> Drag or scroll to spin. Pinch to zoom, or tap the globe for zoom buttons.</div></li>
           <li><i>${icon("pin", 24)}</i><div><strong>Send the ball home.</strong> On a phone, pull back the ball, aim with the dots, and release. On a computer, click the country.</div></li>
           <li><i>${icon("flag", 24)}</i><div><strong>Try Flag Match.</strong> Pick the country that flies the flag.</div></li>
         </ol>
@@ -293,19 +346,21 @@ function renderIntro() {
   const button = form.querySelector("#start-game");
   const regionCount = form.querySelector("#start-region-count");
   function updateChoice() {
-    state.startRegion = select.value;
     button.disabled = !state.startRegion;
     const count = state.startRegion ? regionBank(state.startRegion).length : 0;
     regionCount.textContent = count ? `${count} ${count === 1 ? "country" : "countries"}` : "";
   }
-  select.addEventListener("change", updateChoice);
+  connectRegionPicker(select, state.startRegion, region => {
+    state.startRegion = region;
+    updateChoice();
+  }, "Choose a region…");
   updateChoice();
   form.addEventListener("submit", event => {
     event.preventDefault();
-    if (!select.value) return;
+    if (!state.startRegion) return;
     state.mode = mode.value;
     state.review = false;
-    state.region = select.value;
+    state.region = state.startRegion;
     progress.globeIntroSeen = true;
     state.started = true;
     saveProgress(progress);
@@ -342,8 +397,8 @@ function renderPlay() {
     startRound();
     screen.querySelector("#play-mode").focus({ preventScroll: true });
   });
-  screen.querySelector("#play-region").addEventListener("change", event => {
-    state.region = event.target.value;
+  connectRegionPicker(screen.querySelector("#play-region"), state.region, region => {
+    state.region = region;
     startRound();
     screen.querySelector("#play-region").focus();
   });
@@ -389,7 +444,7 @@ function questionMarkup(question) {
 function launchMarkup(question, country) {
   const resolved = Boolean(question.result);
   return `<div class="launch-arena ${resolved ? "launch-resolved" : ""}">
-    ${mapMarkup("Interactive globe. Drag or scroll to spin. Use the zoom buttons or plus and minus to zoom.")}
+    ${mapMarkup("Interactive globe. Drag or scroll to spin. Pinch, use the zoom buttons, or press plus and minus to zoom.")}
     <div class="launch-deck">
       <span class="launch-label" aria-hidden="true">${icon("rotate", 16)} <span>Swipe to spin</span></span>
       <div class="launch-cradle">
@@ -427,7 +482,7 @@ function syncGlobeControls() {
   tray.disabled = direct;
   tray.setAttribute("aria-hidden", String(direct));
   arena.querySelector("#launch-status").textContent = direct ? "Pick a country" : "Pull to aim\nTap to arm";
-  arena.querySelector(".map-stage").setAttribute("aria-label", `Interactive globe. Drag or scroll to spin. Use the zoom buttons or plus and minus to zoom. ${direct ? "Click or tap a country to select it." : "Pull back the ball and release to launch, or tap the ball and then the country."} Use the arrow keys and Enter to select at the crosshair.`);
+  arena.querySelector(".map-stage").setAttribute("aria-label", `Interactive globe. Drag or scroll to spin. Pinch, use the zoom buttons, or press plus and minus to zoom. ${direct ? "Click or tap a country to select it." : "Pull back the ball and release to launch, or tap the ball and then the country."} Use the arrow keys and Enter to select at the crosshair.`);
 }
 
 function mountPlayMap(question) {
@@ -475,6 +530,7 @@ function mountPlayMap(question) {
     tray: screen.querySelector("#launch-ball"),
     overlay: screen.querySelector(".launch-overlay"),
     canAim: (x, y) => Boolean(map.coordinatesAt(x, y)),
+    impactOutline: id => map.countryOutline(id),
     resolveTarget({ x, y }) {
       const bounds = stage.getBoundingClientRect();
       if (x < bounds.left || x >= bounds.right || y < bounds.top || y >= bounds.bottom) return { playable: false };
@@ -577,7 +633,7 @@ function renderAtlas() {
       </section>
       <section class="panel atlas-detail" aria-label="Atlas map">
         <div id="atlas-country"></div>
-        ${mapMarkup("World atlas map. Drag or scroll to pan. Use the zoom buttons to zoom. Select a country to explore.")}
+        ${mapMarkup("World atlas map. Drag or scroll to pan. Pinch or use the zoom buttons to zoom. Select a country to explore.")}
       </section>
     </div>`;
   const { source, bounds } = regionalMap(state.atlasRegion);
@@ -589,8 +645,8 @@ function renderAtlas() {
     state.atlasQuery = event.target.value;
     renderCountryList();
   });
-  screen.querySelector("#atlas-region").addEventListener("change", event => {
-    state.atlasRegion = event.target.value;
+  connectRegionPicker(screen.querySelector("#atlas-region"), state.atlasRegion, region => {
+    state.atlasRegion = region;
     if (state.atlasId && !countryInRegion(byId.get(state.atlasId), state.atlasRegion)) {
       state.atlasId = null;
     }
@@ -617,8 +673,9 @@ function renderCountryList() {
 }
 
 function showAtlasCountry(id, { keepFocus = false } = {}) {
-  state.atlasId = id;
   const country = byId.get(id);
+  if (country && Array.isArray(state.atlasRegion) && !countryInRegion(country, state.atlasRegion)) return;
+  state.atlasId = id;
   if (country && !countryInRegion(country, state.atlasRegion)) {
     state.atlasRegion = country.region;
     render();
