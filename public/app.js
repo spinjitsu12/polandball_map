@@ -6,11 +6,12 @@ import { mountLauncher } from "./launch.js?v=0.0.1";
 import { playSound, unlockSound } from "./sound.js";
 import { setupSettings } from "./settings.js";
 import { mountQuestionTimer } from "./question-timer.js";
-import { distanceToCountry, pointsForDistance } from "./distance.js";
+import { distanceToCountry } from "./distance.js";
 
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
 const numbers = new Intl.NumberFormat();
+const phoneControls = matchMedia("(pointer: coarse) and (max-width: 767px)");
 const state = { started: false, startRegion: "", mode: "map", review: false, region: "world", atlasRegion: "world", atlasQuery: "", atlasId: null };
 const modes = [
   { id: "map", label: "Globe Launch" },
@@ -37,6 +38,8 @@ for (const element of document.querySelectorAll("[data-icon]")) {
 const settings = setupSettings({
   trigger: document.querySelector("#settings-toggle"),
   onChange(updated) {
+    syncQuestionTimer(updated.timed);
+    syncGlobeControls();
     const distance = screen.querySelector("[data-distance-km]");
     if (distance) distance.textContent = formatDistance(Number(distance.dataset.distanceKm), updated.unit);
   },
@@ -45,6 +48,7 @@ const settings = setupSettings({
     if (!screen.querySelector(".shot-active")) timer?.resume();
   }
 });
+phoneControls.addEventListener("change", syncGlobeControls);
 for (const event of ["pointerdown", "pointerup", "click", "keydown"]) {
   document.addEventListener(event, unlockSound, { capture: true, passive: true });
 }
@@ -53,7 +57,7 @@ const symbols = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&
 const escape = value => String(value).replace(/[&<>"']/g, char => symbols[char]);
 const flagUrl = id => `./flags/${id.toLowerCase()}.svg`;
 const countryball = (id, className = "") => `<span class="countryball ${className}" aria-hidden="true" style="--flag:url('${flagUrl(id)}')"><span class="eyes"></span></span>`;
-const currentPage = () => ["atlas", "progress"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "play";
+const currentPage = () => ["home", "atlas", "progress"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "play";
 const currentQuestion = () => round?.questions[round.index];
 const currentMode = () => modes.find(mode => mode.id === state.mode);
 
@@ -102,8 +106,7 @@ try {
 function startRound({ intro = false } = {}) {
   const mode = state.review ? "review" : state.mode;
   const questions = createRound(regionBank(state.region), mode, progress, { intro, reviewKind: state.mode });
-  round = { questions, index: 0, correct: 0, points: 0 };
-  gameFrame = null;
+  round = { questions, index: 0, correct: 0 };
   prepareQuestion();
   render();
 }
@@ -117,7 +120,6 @@ function prepareQuestion() {
 
 function nextQuestion() {
   round.index++;
-  gameFrame = null;
   prepareQuestion();
   if (!currentQuestion()) playSound("complete");
   render();
@@ -129,12 +131,9 @@ function answer(id, { shot = false, timedOut = false, miss = null, impact = null
   if (!question || question.result || question.hidden?.has(id)) return;
   if (!shot && !timedOut && timer?.pause() <= 0) return answer(null, { timedOut: true });
   const correct = id === question.id;
-  const points = timedOut ? 0 : correct ? 1000 : miss ? pointsForDistance(miss.km) : 0;
-  question.result = { id, correct, shot, timedOut, miss, impact, points };
-  round.points += points;
-  progress.points = (progress.points ?? 0) + points;
-  if (correct) round.correct++;
   const assisted = Boolean(question.hinted);
+  question.result = { id, correct, shot, timedOut, miss, impact, assisted };
+  if (correct && !assisted) round.correct++;
   recordAnswer(progress, question, correct, { assisted });
   if (!state.review && round.index + 1 < round.questions.length) {
     const retry = practiceFollowup(question, correct, { assisted });
@@ -164,27 +163,52 @@ function showHint() {
   }
 }
 
+function stopQuestionTimer() {
+  if (!timer) return;
+  timerQuestion.remaining = timer.timeLeft();
+  timer.destroy();
+  timer = null;
+  timerQuestion = null;
+}
+
+function syncQuestionTimer(timed) {
+  const host = screen.querySelector("#question-timer");
+  if (!host) return;
+  const question = currentQuestion();
+  host.hidden = !timed;
+  if (!timed) {
+    stopQuestionTimer();
+    delete question.remaining;
+  } else if (!timer) {
+    timerQuestion = question;
+    timer = mountQuestionTimer({
+      host,
+      remaining: question.remaining,
+      paused: settings.isOpen() || Boolean(screen.querySelector(".shot-active")),
+      onExpire() {
+        if (currentQuestion() === question) answer(null, { timedOut: true });
+      }
+    });
+  }
+}
+
 function render() {
   clearTimeout(zoomDismiss);
-  if (timer) {
-    timerQuestion.remaining = timer.timeLeft();
-    timer.destroy();
-    timer = null;
-    timerQuestion = null;
-  }
+  stopQuestionTimer();
   launcher?.destroy();
   launcher = null;
   map?.destroy();
   map = null;
   const page = currentPage();
+  const intro = page === "home" || page === "play" && !state.started;
   document.body.dataset.page = page;
-  document.body.dataset.playState = page === "play" ? (state.started ? "arena" : "intro") : "";
+  document.body.dataset.playState = intro ? "intro" : page === "play" ? "arena" : "";
   document.querySelector("#streak-value").textContent = progress.streak;
   for (const link of document.querySelectorAll("[data-nav]")) {
-    if (link.dataset.nav === page) link.setAttribute("aria-current", "page");
+    if (link.dataset.nav === (intro ? "play" : page)) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  if (page === "play" && !state.started) renderIntro();
+  if (intro) renderIntro();
   else if (page === "play") renderPlay();
   else if (page === "atlas") renderAtlas();
   else renderProgress();
@@ -251,8 +275,8 @@ function renderIntro() {
         </div>
         ${showGuide ? `<ol class="intro-instructions">
           <li><i>${icon("globe", 24)}</i><div><strong>Spin the globe.</strong> Swipe or drag to find the country and reveal the zoom buttons.</div></li>
-          <li><i>${icon("pin", 24)}</i><div><strong>Pull back and launch.</strong> Aim with the dots, then let go. You can also tap the ball and tap the globe.</div></li>
-          <li><i>${icon("flag", 24)}</i><div><strong>Try Flag Match.</strong> Pick the country that flies the flag. Both modes give you 20 seconds per question.</div></li>
+          <li><i>${icon("pin", 24)}</i><div><strong>Send the ball home.</strong> On a phone, pull back the ball, aim with the dots, and release. On a computer, click the country.</div></li>
+          <li><i>${icon("flag", 24)}</i><div><strong>Try Flag Match.</strong> Pick the country that flies the flag.</div></li>
         </ol>` : ""}
         <button class="start-game" id="start-game" type="submit" disabled>${icon("play", 23)} Let’s play!</button>
       </form>
@@ -270,19 +294,18 @@ function renderIntro() {
     const count = state.startRegion ? regionBank(state.startRegion).length : 0;
     regionCount.textContent = count ? `${count} ${count === 1 ? "country" : "countries"}` : "";
   }
-  mode.addEventListener("change", () => {
-    state.mode = mode.value;
-    state.review = false;
-  });
   select.addEventListener("change", updateChoice);
   updateChoice();
   form.addEventListener("submit", event => {
     event.preventDefault();
     if (!select.value) return;
+    state.mode = mode.value;
+    state.review = false;
     state.region = select.value;
     progress.globeIntroSeen = true;
     state.started = true;
     saveProgress(progress);
+    if (currentPage() === "home") history.replaceState(history.state, "", "#play");
     startRound({ intro: progress.answers === 0 });
     screen.querySelector("#question-title")?.focus({ preventScroll: true });
   });
@@ -302,9 +325,9 @@ function renderPlay() {
       <header class="arcade-hud">
         ${playControls()}
         ${round.questions.length ? `<div class="quiz-hud">
-          <div class="round-progress"><span>${question ? `${round.index + 1} / ${round.questions.length}${question.retry ? " · Retry" : state.review ? " · Review" : ""}` : "Round complete"}</span>
+          <div class="round-progress"><span>${question ? `${question.retry ? "Retry" : state.review ? "Review" : "Question"} ${round.index + 1}` : "Complete"}</span>
             <div class="meter" role="progressbar" aria-label="Questions completed" aria-valuemin="0" aria-valuemax="${round.questions.length}" aria-valuenow="${round.index + Number(Boolean(question?.result))}"><span style="width:${(round.index + Number(Boolean(question?.result))) / round.questions.length * 100}%"></span></div></div>
-          <div class="round-score" aria-label="Round score">${formatPoints(round.points)} <small>pts</small></div>
+          <div class="round-score" title="Correct without hints" aria-label="${round.correct} out of ${round.questions.length} correct without hints">${round.correct} / ${round.questions.length} <small>correct</small></div>
         </div>` : ""}
       </header>
       ${question ? questionMarkup(question) : roundMarkup()}
@@ -330,17 +353,7 @@ function renderPlay() {
   });
   if (!question) return;
   if (question.kind === "map") mountPlayMap(question);
-  if (!question.result) {
-    timerQuestion = question;
-    timer = mountQuestionTimer({
-      host: screen.querySelector("#question-timer"),
-      remaining: question.remaining,
-      paused: settings.isOpen(),
-      onExpire() {
-        if (currentQuestion() === question) answer(null, { timedOut: true });
-      }
-    });
-  }
+  syncQuestionTimer(settings.current().timed);
   for (const option of screen.querySelectorAll("[data-option]")) {
     option.addEventListener("click", () => answer(option.dataset.option));
   }
@@ -359,7 +372,7 @@ function questionMarkup(question) {
   return `<div class="quiz-body ${question.result ? "quiz-resolved" : ""}">
     <div class="prompt"><div>
       <h3 id="question-title" class="${isMap && country.name.length > 24 ? "long-country" : ""}" tabindex="-1">${isMap ? `Find <em>${escape(country.name)}</em>` : "Whose flag is this?"}</h3>
-      <p>${isMap ? escape(regionName(state.region === "world" ? country.region : state.region)) : "Match the countryball to its country."}</p>
+      <p>${isMap ? escape(regionName(state.region)) : "Match the countryball to its country."}</p>
     </div>${question.result ? "" : `<div id="question-timer" class="question-timer"></div>`}</div>
     ${isMap ? launchMarkup(question, country) : flagMarkup(question)}
     ${question.result ? feedback(question) : `<div class="quiz-actions">
@@ -372,7 +385,7 @@ function questionMarkup(question) {
 function launchMarkup(question, country) {
   const resolved = Boolean(question.result);
   return `<div class="launch-arena ${resolved ? "launch-resolved" : ""}">
-    ${mapMarkup("Interactive globe. Drag to spin, pinch or use plus and minus to zoom. Use the arrow keys and Enter to launch at the crosshair.")}
+    ${mapMarkup("Interactive globe. Drag to spin, pinch or use plus and minus to zoom.")}
     <div class="launch-deck">
       <span class="launch-label" aria-hidden="true">${icon("rotate", 16)} <span>Swipe to spin</span></span>
       <div class="launch-cradle">
@@ -397,15 +410,29 @@ function mapMarkup(description) {
   </div>`;
 }
 
+function syncGlobeControls() {
+  const arena = screen.querySelector(".launch-arena:not(.launch-resolved)");
+  if (!arena) return;
+  const preference = settings.current().controls;
+  const controls = preference === "auto" ? (phoneControls.matches ? "launch" : "pick") : preference;
+  if (arena.dataset.controls === controls) return;
+  const direct = controls === "pick";
+  launcher?.disarm();
+  arena.dataset.controls = controls;
+  const tray = arena.querySelector("#launch-ball");
+  tray.disabled = direct;
+  tray.setAttribute("aria-hidden", String(direct));
+  arena.querySelector("#launch-status").textContent = direct ? "Pick a country" : "Pull to aim\nTap to arm";
+  arena.querySelector(".map-stage").setAttribute("aria-label", `Interactive globe. Drag to spin, pinch or use plus and minus to zoom. ${direct ? "Click or tap a country to select it." : "Pull back the ball and release to launch, or tap the ball and then the country."} Use the arrow keys and Enter to select at the crosshair.`);
+}
+
 function mountPlayMap(question) {
   const country = byId.get(question.id);
   const result = question.result;
   const stage = screen.querySelector(".map-stage");
-  const region = state.region === "world" ? country.region : state.region;
+  const arena = screen.querySelector(".launch-arena");
   map = mountGlobe(stage, atlas, {
     initial: gameFrame,
-    region,
-    focusIds: state.region === "world" ? undefined : regionBank(state.region).map(({ id }) => id),
     onFrame: frame => { gameFrame = frame; },
     onUserMove() {
       stage.dataset.showZoom = "true";
@@ -413,8 +440,7 @@ function mountPlayMap(question) {
       zoomDismiss = setTimeout(() => { delete stage.dataset.showZoom; }, 2100);
     },
     onPick(x, y, keyboard) {
-      if (keyboard) launcher?.arm();
-      launcher?.shoot(x, y);
+      launcher?.shoot(x, y, { direct: keyboard || arena.dataset.controls === "pick" });
     },
     enabled: !result,
     selection: {
@@ -434,7 +460,6 @@ function mountPlayMap(question) {
     return;
   }
 
-  const arena = screen.querySelector(".launch-arena");
   const notice = screen.querySelector("#launch-status");
   const actions = [...screen.querySelectorAll("#skip, #hint")];
   launcher = mountLauncher({
@@ -477,11 +502,10 @@ function mountPlayMap(question) {
       arena.classList.toggle("is-armed", armed);
       notice.textContent = armed ? "Tap the globe" : "Pull to aim\nTap to arm";
     },
-    onNotice() { notice.textContent = "Aim inside the globe."; }
+    onNotice() { notice.textContent = "Choose a spot on the globe."; }
   });
+  syncGlobeControls();
 }
-
-function formatPoints(points) { return numbers.format(points); }
 
 function formatDistance(km, unit) {
   const value = unit === "mi" ? km / 1.609344 : km;
@@ -506,15 +530,15 @@ function flagMarkup(question) {
 
 function feedback(question) {
   const country = byId.get(question.id);
-  const { correct, id, shot, timedOut, miss, points } = question.result;
-  const heading = correct ? (shot ? "Right on target!" : "You got it!") : timedOut ? "Time’s up" : id ? `You picked ${byId.get(id).name}.` : shot ? "Missed the country." : "Skipped for review.";
+  const { correct, id, shot, timedOut, miss, assisted } = question.result;
+  const heading = correct ? (assisted ? "Solved with a hint" : shot ? "Right on target!" : "You got it!") : timedOut ? "Time’s up" : id ? `You picked ${byId.get(id).name}.` : shot ? "Missed the country." : "Skipped for review.";
   const message = correct ? country.name : `The answer is ${country.name}.`;
   return `<div class="quiz-actions result ${correct ? "result-right" : "result-wrong"}">
     <div class="result-message" role="status">
       <span class="result-icon">${icon(correct ? "check" : "pin", 19)}</span>
       <div><strong>${escape(heading)}</strong><small>${escape(message)}${miss ? ` <span data-distance-km="${miss.km}">${formatDistance(miss.km, settings.current().unit)}</span> away.` : ""}</small></div>
     </div>
-    <div class="feedback-end"><strong class="result-points">${points ? "+" : ""}${formatPoints(points)} pts</strong><button class="primary" type="button" id="next-question">${round.index + 1 === round.questions.length ? "See results" : "Next question"}</button></div>
+    <button class="primary" type="button" id="next-question">${round.index + 1 === round.questions.length ? "See results" : "Next question"}</button>
   </div>`;
 }
 
@@ -525,7 +549,7 @@ function roundMarkup() {
   return `<div class="empty-panel">
     <span class="round-trophy">${icon(played ? "award" : "book", 39)}</span>
     <h3 id="question-title" tabindex="-1">${played ? "Round complete!" : escape(emptyTitle)}</h3>
-    <p>${played ? `You got ${round.correct} of ${played} right and earned ${formatPoints(round.points)} points.` : "Missed questions appear here for extra practice."}</p>
+    <p>${played ? `${round.correct} / ${played} correct without hints.` : "Missed questions appear here for extra practice."}</p>
     <button class="primary" type="button" id="restart">${restartLabel}</button>
   </div>`;
 }
@@ -618,7 +642,7 @@ function renderProgress() {
         ["pin", learned, `Countries started out of ${total}`],
         ["award", complete, `Countries mastered out of ${total}`],
         ["flame", progress.bestStreak, "Best answer streak"],
-        ["globe", formatPoints(progress.points ?? 0), "Total points"]
+        ["globe", numbers.format(progress.answers), "Questions answered"]
       ].map(([symbol, number, label]) => `<div class="panel stat"><span class="mode-icon">${icon(symbol, 22)}</span><b>${number}</b><p>${label}</p></div>`).join("")}
     </div>
     <section class="panel region-progress">

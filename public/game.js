@@ -10,11 +10,15 @@ export const regions = ["Africa", "Asia", "Europe", "North America", "Oceania", 
 export function loadProgress() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
-    if (saved?.countries) return saved;
+    if (saved?.countries) {
+      delete saved.xp;
+      delete saved.points;
+      return saved;
+    }
   } catch {
     // Private browsing can block storage.
   }
-  return { countries: {}, xp: 0, streak: 0, bestStreak: 0, answers: 0 };
+  return { countries: {}, streak: 0, bestStreak: 0, answers: 0 };
 }
 
 export function saveProgress(progress) {
@@ -135,9 +139,8 @@ export function recordAnswer(progress, question, correct, { assisted = question.
     stats.dueAt = now + reviewDays[stats.stage - 1] * day;
   }
 
-  if (correct) {
-    stats.correct++;
-    progress.xp += 10;
+  if (correct) stats.correct++;
+  if (correct && !assisted) {
     progress.streak++;
     progress.bestStreak = Math.max(progress.streak, progress.bestStreak);
   } else {

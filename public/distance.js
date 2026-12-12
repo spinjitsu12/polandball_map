@@ -201,8 +201,3 @@ export function distanceToCountry(country, point, { pacific = false } = {}) {
     target: { longitude: targetLongitude, latitude: targetLatitude }
   };
 }
-
-export function pointsForDistance(km) {
-  if (!Number.isFinite(km)) return 0;
-  return Math.round(1000 * clamp(1 - km / 3000, 0, 1));
-}

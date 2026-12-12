@@ -2,8 +2,9 @@ import { icon } from "./icons.js";
 import { setSoundEnabled, setSoundVolume, soundEnabled } from "./sound.js";
 
 const preferenceKey = "worldball-settings-v1";
-const defaults = { theme: "system", unit: "km", volume: 1 };
+const defaults = { theme: "system", unit: "km", volume: 1, timed: true, controls: "auto" };
 const themes = ["system", "light", "dark"];
+const globeControls = ["auto", "launch", "pick"];
 
 function readPreferences() {
   try {
@@ -11,7 +12,9 @@ function readPreferences() {
     return {
       theme: themes.includes(saved.theme) ? saved.theme : defaults.theme,
       unit: saved.unit === "mi" ? "mi" : defaults.unit,
-      volume: Number.isFinite(saved.volume) ? Math.min(1, Math.max(0, saved.volume)) : defaults.volume
+      volume: Number.isFinite(saved.volume) ? Math.min(1, Math.max(0, saved.volume)) : defaults.volume,
+      timed: saved.timed !== false,
+      controls: globeControls.includes(saved.controls) ? saved.controls : defaults.controls
     };
   } catch {
     return { ...defaults };
@@ -54,6 +57,21 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
       </select>
     </div>
     <div class="settings-row">
+      <label for="settings-timed">Question timer</label>
+      <select class="settings-select" id="settings-timed">
+        <option value="timed">Timed (20s)</option>
+        <option value="untimed">Untimed</option>
+      </select>
+    </div>
+    <div class="settings-row">
+      <label for="settings-controls">Globe controls</label>
+      <select class="settings-select" id="settings-controls">
+        <option value="auto">Automatic</option>
+        <option value="launch">Drag to launch</option>
+        <option value="pick">Click or tap</option>
+      </select>
+    </div>
+    <div class="settings-row">
       <label for="settings-volume">Volume</label>
       <div class="settings-volume-control">
         <input class="settings-volume" id="settings-volume" type="range" min="0" max="100" step="1">
@@ -74,6 +92,8 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
 
   const theme = dialog.querySelector("#settings-theme");
   const unit = dialog.querySelector("#settings-unit");
+  const timed = dialog.querySelector("#settings-timed");
+  const controls = dialog.querySelector("#settings-controls");
   const volume = dialog.querySelector("#settings-volume");
   const volumeLabel = dialog.querySelector(".settings-volume-value");
   const sfx = dialog.querySelector("#settings-sfx");
@@ -94,9 +114,15 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
   }
 
   function update() {
-    const next = { theme: theme.value, unit: unit.value, volume: Number(volume.value) / 100 };
+    const next = {
+      theme: theme.value,
+      unit: unit.value,
+      volume: Number(volume.value) / 100,
+      timed: timed.value === "timed",
+      controls: controls.value
+    };
     const soundChanged = sfx.checked !== soundEnabled();
-    const settingsChanged = next.theme !== preferences.theme || next.unit !== preferences.unit || next.volume !== preferences.volume;
+    const settingsChanged = Object.keys(defaults).some(key => next[key] !== preferences[key]);
     if (!soundChanged && !settingsChanged) return;
 
     preferences = next;
@@ -112,6 +138,8 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
     if (dialog.open) return;
     theme.value = preferences.theme;
     unit.value = preferences.unit;
+    timed.value = preferences.timed ? "timed" : "untimed";
+    controls.value = preferences.controls;
     volume.value = Math.round(preferences.volume * 100);
     sfx.checked = soundEnabled();
     showVolume();

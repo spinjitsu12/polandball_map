@@ -524,8 +524,8 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, onL
     },
     isArmed: () => armed,
     isBusy: () => Boolean(shot || drag),
-    shoot(x, y) {
-      if (!armed || destroyed || shot || drag) return false;
+    shoot(x, y, { direct = false } = {}) {
+      if ((!direct && !armed) || destroyed || shot || drag) return false;
       if (!layout || layoutDirty) measure();
       return launch(x, y, layout.ballX, layout.ballY);
     },

@@ -33,6 +33,12 @@ const palettes = {
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const longitude = value => ((value + 180) % 360 + 360) % 360 - 180;
+const minZoom = .78;
+const maxZoom = 12;
+const zoomDuration = 205;
+const zoomStep = 1.25;
+const radians = Math.PI / 180;
+const eased = fraction => 1 - (1 - fraction) ** 3;
 
 function sampleFlagColors(image) {
   if (!image.complete || !image.naturalWidth) return undefined;
@@ -166,6 +172,7 @@ export function mountGlobe(host, atlas, {
 
   const starting = viewFor(region, focusIds, model.countries);
   let camera = Array.isArray(initial) && initial.length === 3 && initial.every(Number.isFinite) ? [...initial] : [...starting];
+  camera[2] = clamp(camera[2], minZoom, maxZoom);
   let lastCamera;
   let size;
   let frame = null;
@@ -416,7 +423,7 @@ export function mountGlobe(host, atlas, {
     if (residue) paintResidue(now);
     if (route) paintRoute();
 
-    if (r <= Math.max(width, height) * .88) {
+    if (r <= Math.hypot(x, y) + 2) {
       ctx.beginPath();
       for (let index = 0; index <= 160; index++) {
         const angle = index * Math.PI / 80;
@@ -437,11 +444,15 @@ export function mountGlobe(host, atlas, {
     if (!size || destroyed) return;
     applyInput();
     if (motion) {
-      const progress = clamp((now - motion.start) / 360, 0, 1);
-      const ease = 1 - (1 - progress) ** 3;
-      const [lon, lat] = motion.arc(ease);
-      camera = [lon, lat, motion.fromZoom + (motion.zoom - motion.fromZoom) * ease];
-      changed = true;
+      const progress = media.matches ? 1 : clamp((now - motion.start) / motion.duration, 0, 1);
+      const ease = eased(progress);
+      const scale = progress === 1 ? motion.target[2] : motion.fromZoom * (motion.target[2] / motion.fromZoom) ** ease;
+      if (motion.type === "zoom") applyScale(scale, motion.anchor);
+      else {
+        const position = progress === 1 ? motion.target : motion.arc(ease);
+        camera = [position[0], position[1], scale];
+        changed = true;
+      }
       if (progress === 1) motion = null;
     }
     if (changed) configure();
@@ -453,16 +464,23 @@ export function mountGlobe(host, atlas, {
     if (motion || paint?.duration || residue?.duration) schedule();
   }
 
-  function geographicAt(clientX, clientY) {
+  function localPoint(clientX, clientY) {
     if (!size) return null;
     const rect = canvas.getBoundingClientRect();
-    const x = (clientX - rect.left) * size.width / rect.width;
-    const y = (clientY - rect.top) * size.height / rect.height;
+    return [(clientX - rect.left) * size.width / rect.width, (clientY - rect.top) * size.height / rect.height];
+  }
+
+  function geographicAtLocal(x, y) {
     const radius = size.radius * camera[2];
     if (x < 0 || x >= size.width || y < 0 || y >= size.height ||
         (x - size.x) ** 2 + (y - size.y) ** 2 > radius ** 2) return null;
     if (changed) configure();
     return projection.invert([x, y]);
+  }
+
+  function geographicAt(clientX, clientY) {
+    const point = localPoint(clientX, clientY);
+    return point ? geographicAtLocal(point[0], point[1]) : null;
   }
 
   function mapPoint(clientX, clientY) {
@@ -501,18 +519,53 @@ export function mountGlobe(host, atlas, {
     changed = true;
   }
 
-  function zoom(factor, x, y) {
-    const before = Number.isFinite(x) ? geographicAt(x, y) : null;
-    camera[2] = clamp(camera[2] * factor, .78, 5);
+  function zoomAnchor(clientX, clientY) {
+    const point = Number.isFinite(clientX) ? localPoint(clientX, clientY) : null;
+    if (!point) return null;
+    const [x, y] = point;
+    const geographic = geographicAtLocal(x, y);
+    return geographic ? { x: x / size.width, y: y / size.height, geographic } : null;
+  }
+
+  function applyScale(scale, anchor) {
+    if (scale === camera[2]) return;
+    camera[2] = scale;
     changed = true;
-    if (before) {
-      const after = geographicAt(x, y);
-      if (after) {
-        camera[0] = longitude(camera[0] + longitude(before[0] - after[0]));
-        camera[1] = clamp(camera[1] + before[1] - after[1], -87, 87);
-        changed = true;
-      }
-    }
+    if (!anchor) return;
+    const radius = size.radius * scale;
+    const east = (anchor.x * size.width - size.x) / radius;
+    const north = (size.y - anchor.y * size.height) / radius;
+    const depthSquared = 1 - east ** 2 - north ** 2;
+    if (depthSquared <= 0) return;
+
+    // Solve the north-up orthographic rotation for the point under the cursor.
+    const [lon, lat] = anchor.geographic;
+    const anchorLat = lat * radians;
+    const latitudeRadius = Math.cos(anchorLat);
+    if (Math.abs(east) >= latitudeRadius) return;
+    const yaw = Math.asin(east / latitudeRadius);
+    const farLongitude = Math.cos((lon - camera[0]) * radians) < 0;
+    const offset = farLongitude ? Math.PI - yaw : yaw;
+    const pitch = Math.atan2(Math.sin(anchorLat), latitudeRadius * Math.cos(offset))
+      - Math.atan2(north, Math.sqrt(depthSquared));
+    camera[0] = longitude(lon - offset / radians);
+    camera[1] = clamp(longitude(pitch / radians), -87, 87);
+  }
+
+  function animateZoom(factor, x, y) {
+    const pending = motion?.type === "zoom" ? motion.target[2] : camera[2];
+    const scale = clamp(pending * factor, minZoom, maxZoom);
+    if (scale === pending && motion?.type === "zoom") return;
+    const anchor = zoomAnchor(x, y);
+    if (media.matches) {
+      motion = null;
+      applyScale(scale, anchor);
+    } else if (scale !== camera[2]) {
+      motion = {
+        type: "zoom", start: performance.now(), duration: zoomDuration,
+        fromZoom: camera[2], target: [camera[0], camera[1], scale], anchor
+      };
+    } else motion = null;
     schedule();
   }
 
@@ -526,7 +579,10 @@ export function mountGlobe(host, atlas, {
         const previous = Math.hypot(a.appliedX - b.appliedX, a.appliedY - b.appliedY);
         const span = Math.hypot(a.x - b.x, a.y - b.y);
         turn((ax + bx) / 2, (ay + by) / 2);
-        if (previous && span) zoom(span / previous, (a.x + b.x) / 2, (a.y + b.y) / 2);
+        if (previous && span) {
+          const anchor = zoomAnchor((a.x + b.x) / 2, (a.y + b.y) / 2);
+          applyScale(clamp(camera[2] * span / previous, minZoom, maxZoom), anchor);
+        }
         onUserMove?.();
       }
       b.appliedX = b.x;
@@ -540,11 +596,11 @@ export function mountGlobe(host, atlas, {
   }
 
   function flyTo(target) {
-    if (!camera) return;
     if (media.matches) {
+      motion = null;
       camera = [...target];
       changed = true;
-    } else motion = { arc: d3.geoInterpolate(camera, target), start: performance.now(), fromZoom: camera[2], zoom: target[2] };
+    } else motion = { type: "flight", arc: d3.geoInterpolate(camera, target), start: performance.now(), duration: 360, fromZoom: camera[2], target };
     schedule();
   }
 
@@ -580,11 +636,12 @@ export function mountGlobe(host, atlas, {
   listen(canvas, "pointercancel", release);
   listen(canvas, "lostpointercapture", release);
   listen(canvas, "wheel", event => {
-    if (locked) return;
+    if (locked || pointers.size) return;
     event.preventDefault();
-    motion = null;
-    zoom(Math.exp(-clamp(event.deltaY, -180, 180) * .0024), event.clientX, event.clientY);
-    if (event.deltaY) onUserMove?.();
+    const delta = event.deltaY * (event.deltaMode === 1 ? 15 : event.deltaMode === 2 ? size.height : 1);
+    if (!delta) return;
+    animateZoom(Math.exp(-clamp(delta, -180, 180) * .0016), event.clientX, event.clientY);
+    onUserMove?.();
   }, { passive: false });
 
   listen(host, "keydown", event => {
@@ -594,8 +651,8 @@ export function mountGlobe(host, atlas, {
     if (step) {
       motion = null;
       turn(...step);
-    } else if (event.key === "=" || event.key === "+") zoom(1.26);
-    else if (event.key === "-") zoom(.8);
+    } else if (event.key === "=" || event.key === "+") animateZoom(zoomStep);
+    else if (event.key === "-") animateZoom(1 / zoomStep);
     else if (event.key === "0") flyTo(starting);
     else if (event.key === "Enter" || event.key === " ") {
       const rect = canvas.getBoundingClientRect();
@@ -609,9 +666,8 @@ export function mountGlobe(host, atlas, {
   for (const control of host.querySelectorAll("[data-zoom]")) {
     listen(control, "click", () => {
       if (locked) return;
-      motion = null;
       if (control.dataset.zoom === "reset") flyTo(starting);
-      else zoom(control.dataset.zoom === "in" ? 1.34 : .75);
+      else animateZoom(control.dataset.zoom === "in" ? zoomStep : 1 / zoomStep);
       onUserMove?.();
     });
   }

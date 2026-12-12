@@ -763,9 +763,6 @@ body:not([data-page]) .hero{display:flex}
 .question-timer[data-urgent="true"] { color: #a62d3d; }
 .question-timer[data-urgent="true"] .question-timer-fill { background: #c64755; }
 .question-timer[data-paused="true"]:not([data-urgent="true"]) .question-timer-fill { background: #8e9dbc; }
-.feedback-end { display: flex; align-items: center; gap: 9px; }
-.result-points { color: #384779; font: 1.25rem/1 var(--hand); white-space: nowrap; }
-.result-right .result-points { color: #276347; }
 .result [data-distance-km] { font-weight: 750; }
 .miss-line {
   fill: none;
@@ -946,8 +943,7 @@ body:is([data-play-state="intro"], [data-play-state="arena"]) .version-mark {
 [data-theme="dark"] .launch-tutorial { background: #37344f; color: #e1e4ff; border-color: #8379a6; }
 [data-theme="dark"] .result-right { background: #2a443b; border-color: #6d967f; }
 [data-theme="dark"] .result-wrong { background: #513a43; border-color: #8e666d; }
-[data-theme="dark"] .result-message small,[data-theme="dark"] .result-points { color: #efe1ed; }
-[data-theme="dark"] .result-right .result-points { color: #aeefc6; }
+[data-theme="dark"] .result-message small { color: #efe1ed; }
 [data-theme="dark"] .round-score { color: #e1d6ff; background: #443955; border-color: #827496; }
 [data-theme="dark"] .question-timer { color: #bdcbff; }
 [data-theme="dark"] .question-timer-track { background: #514668; }
@@ -961,8 +957,7 @@ body:is([data-play-state="intro"], [data-play-state="arena"]) .version-mark {
   .quiz-hud .round-progress { width: auto; min-width: 79px; font-size: .72rem; }
   .round-score { padding: 5px 6px; font-size: 1.18rem; }
   .question-timer-value { font-size: 1.42rem; }
-  .feedback-end { flex-direction: column; align-items: flex-end; gap: 4px; }
-  .feedback-end .primary { padding-inline: 9px; }
+  #next-question { padding-inline: 9px; }
 }
 @media (max-width: 690px) and (max-height: 550px) {
   .topbar-inner { height: 48px; }

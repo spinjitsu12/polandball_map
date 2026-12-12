@@ -13,6 +13,8 @@ function framed(bounds, aspect, padding = 1.18) {
   return [(left + right - width) / 2, (top + bottom - height) / 2, width, height];
 }
 
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
 const colors = {
   Africa: "#f4ce92",
   Asia: "#c7b4ef",
@@ -56,15 +58,24 @@ export function mountMap(host, source, { bounds, onSelect }) {
   let height = host.clientHeight || 400;
   let lastScale;
   let frame = null;
+  let motion;
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const pointers = new Map();
   const resetView = () => bounds ? framed(bounds, world[2] / world[3]) : world;
   let view = resetView();
 
   const viewScale = () => Math.min(width / view[2], height / view[3]);
 
-  function drawView() {
+  function drawView(now = performance.now()) {
     if (frame !== null) cancelAnimationFrame(frame);
     frame = null;
+    if (motion) {
+      const progress = reducedMotion.matches ? 1 : clamp((now - motion.start) / 205, 0, 1);
+      const ease = 1 - (1 - progress) ** 3;
+      view = motion.target.map((value, index) => motion.from[index] + (value - motion.from[index]) * ease);
+      if (progress < 1) schedule();
+      else motion = null;
+    }
     svg.setAttribute("viewBox", view.join(" "));
     const scale = viewScale();
     if (scale !== lastScale) {
@@ -75,15 +86,36 @@ export function mountMap(host, source, { bounds, onSelect }) {
     }
   }
 
-  function update(next) {
-    view = next;
+  function schedule() {
     if (frame === null) frame = requestAnimationFrame(drawView);
   }
 
-  function zoom(factor, x = view[0] + view[2] / 2, y = view[1] + view[3] / 2) {
-    const width = Math.min(world[2] * 1.22, Math.max(4, view[2] * factor));
-    factor = width / view[2];
-    update([x + (view[0] - x) * factor, y + (view[1] - y) * factor, width, view[3] * factor]);
+  function moveView(next, animate = false) {
+    const [left, top, width, height] = next;
+    const [worldLeft, worldTop, worldWidth, worldHeight] = world;
+    const x = width >= worldWidth ? worldLeft + (worldWidth - width) / 2 : clamp(left, worldLeft, worldLeft + worldWidth - width);
+    const y = height >= worldHeight ? worldTop + (worldHeight - height) / 2 : clamp(top, worldTop, worldTop + worldHeight - height);
+    const target = [x, y, width, height];
+    if (animate && !reducedMotion.matches) motion = { from: view, target, start: performance.now() };
+    else {
+      motion = null;
+      view = target;
+    }
+    schedule();
+  }
+
+  function zoom(factor, anchor, animate = true) {
+    const [left, top, previousWidth, height] = animate && motion ? motion.target : view;
+    const width = clamp(previousWidth * factor, 4, world[2] * 1.22);
+    if (width === previousWidth) return;
+    let { x, y } = anchor ?? { x: left + previousWidth / 2, y: top + height / 2 };
+    // A wheel event in the letterbox should zoom the map, not the surrounding margin.
+    if (anchor && (x < view[0] || x > view[0] + view[2] || y < view[1] || y > view[1] + view[3])) {
+      x = left + previousWidth / 2;
+      y = top + height / 2;
+    }
+    const scale = width / previousWidth;
+    moveView([x + (left - x) * scale, y + (top - y) * scale, width, height * scale], animate);
   }
 
   function toMap(x, y) {
@@ -134,6 +166,7 @@ export function mountMap(host, source, { bounds, onSelect }) {
   svg.addEventListener("pointerdown", event => {
     if (event.button !== 0) return;
     if (pointers.size === 0) {
+      motion = null;
       down = [event.clientX, event.clientY];
       moved = false;
     }
@@ -152,7 +185,7 @@ export function mountMap(host, source, { bounds, onSelect }) {
       const distance = Math.hypot(now[0] - other[0], now[1] - other[1]);
       if (distance && previousDistance) {
         const center = toMap((now[0] + other[0]) / 2, (now[1] + other[1]) / 2);
-        zoom(previousDistance / distance, center.x, center.y);
+        zoom(previousDistance / distance, center, false);
       }
       return;
     }
@@ -161,7 +194,7 @@ export function mountMap(host, source, { bounds, onSelect }) {
     if (!moved) return;
     const [lastX, lastY] = wasMoved ? before : down;
     const scale = viewScale();
-    update([view[0] + (lastX - now[0]) / scale, view[1] + (lastY - now[1]) / scale, view[2], view[3]]);
+    moveView([view[0] + (lastX - now[0]) / scale, view[1] + (lastY - now[1]) / scale, view[2], view[3]]);
   });
   svg.addEventListener("pointerup", event => {
     if (!pointers.delete(event.pointerId)) return;
@@ -173,7 +206,7 @@ export function mountMap(host, source, { bounds, onSelect }) {
   svg.addEventListener("wheel", event => {
     event.preventDefault();
     const point = toMap(event.clientX, event.clientY);
-    zoom(event.deltaY < 0 ? .83 : 1.20, point.x, point.y);
+    if (event.deltaY) zoom(event.deltaY < 0 ? .83 : 1 / .83, point);
   }, { passive: false });
 
   host.addEventListener("keydown", event => {
@@ -184,29 +217,29 @@ export function mountMap(host, source, { bounds, onSelect }) {
     };
     if (event.key === "+" || event.key === "=") zoom(.72);
     else if (event.key === "-") zoom(1.38);
-    else if (event.key === "0") update(resetView());
+    else if (event.key === "0") moveView(resetView(), true);
     else if (event.key === "Enter" || event.key === " ") {
       const box = svg.getBoundingClientRect();
       choose(box.left + box.width / 2, box.top + box.height / 2);
     }
     else if (event.key in steps) {
       const [x, y] = steps[event.key];
-      update([view[0] + x * view[2], view[1] + y * view[3], view[2], view[3]]);
+      moveView([view[0] + x * view[2], view[1] + y * view[3], view[2], view[3]]);
     } else return;
     event.preventDefault();
   });
 
   for (const button of host.querySelectorAll("[data-zoom]")) {
     button.addEventListener("click", () => {
-          if (button.dataset.zoom === "reset") update(resetView());
-      else zoom(button.dataset.zoom === "in" ? .66 : 1.52);
+      if (button.dataset.zoom === "reset") moveView(resetView(), true);
+      else zoom(button.dataset.zoom === "in" ? .8 : 1.25);
     });
   }
 
   const observer = new ResizeObserver(([entry]) => {
     width = entry.contentRect.width || width;
     height = entry.contentRect.height || height;
-    update(view);
+    schedule();
   });
   observer.observe(host);
   drawView();
@@ -220,10 +253,10 @@ export function mountMap(host, source, { bounds, onSelect }) {
       if (!country) return;
       const [x, y] = country.anchor;
       if (!detail && source.regionBounds?.[country.region]) {
-        update(framed(source.regionBounds[country.region], world[2] / world[3]));
+        moveView(framed(source.regionBounds[country.region], world[2] / world[3]));
       } else {
         const span = country.marker ? 5 : 28;
-        update(framed([x - span, y - span, x + span, y + span], world[2] / world[3]));
+        moveView(framed([x - span, y - span, x + span, y + span], world[2] / world[3]));
       }
     },
     locate(countryId) {

@@ -372,8 +372,9 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   pointer-events: auto;
 }
 .arcade-map .launch-arena .globe-canvas { cursor: grab; }
-.arcade-map .launch-arena.is-armed .globe-canvas { cursor: crosshair; }
+.arcade-map .launch-arena:is(.is-armed, [data-controls="pick"]) .globe-canvas { cursor: crosshair; }
 .arcade-map .launch-arena.shot-active .globe-canvas { cursor: wait; }
+.arcade-map [data-controls="pick"] .launch-ball { pointer-events: none; }
 .arcade-map .launch-overlay { z-index: 4; }
 .arcade-map .launch-label { font-family: var(--hand); font-size: 1.14rem; }
 .arcade-map .launch-deck {
@@ -428,8 +429,6 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
 }
 .arcade-map .quiz-actions.result-right { background-color: #cceebd; }
 .arcade-map .result-message small { color: #493a4b; }
-.arcade-map .result-points { color: #203a69; }
-.arcade-map .result-right .result-points { color: #285b3b; }
 .arcade-map .result-message strong { font: 1.28rem/1 var(--hand); }
 .arcade-map .primary { font: 1.17rem/1 var(--hand); color: #fff8df; background: #3651a1; border: 2px solid #192943; box-shadow: 1px 2px #152640; }
 .arcade-map .primary:hover { background: #294083; }
