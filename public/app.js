@@ -1,12 +1,12 @@
 import { icon } from "./icons.js";
-import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.0.1";
-import { mountMap } from "./map.js";
-import { mountGlobe } from "./globe.js?v=0.0.1";
-import { mountLauncher } from "./launch.js?v=0.0.1";
+import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.1.0";
+import { mountMap } from "./map.js?v=0.1.0";
+import { mountGlobe } from "./globe.js?v=0.1.0";
+import { mountLauncher } from "./launch.js?v=0.1.0";
 import { playSound, unlockSound } from "./sound.js";
-import { setupSettings } from "./settings.js";
+import { setupSettings } from "./settings.js?v=0.1.0";
 import { mountQuestionTimer } from "./question-timer.js";
-import { distanceToCountry } from "./distance.js";
+import { distanceToCountry } from "./distance.js?v=0.1.0";
 
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
