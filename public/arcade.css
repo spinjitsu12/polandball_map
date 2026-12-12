@@ -187,6 +187,8 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
 }
 .intro-instructions li:nth-child(2) i { background: #ffd674; transform: rotate(5deg); }
 .intro-instructions li:nth-child(3) i { background: #fbbbc3; }
+.intro-timer-note { max-width: 470px; margin: 0; color: #d9ecff; font-size: .9rem; line-height: 1.3; }
+.intro-timer-note strong { color: var(--sun); }
 .start-game {
   display: inline-flex;
   align-items: center;
@@ -221,7 +223,7 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   transform: rotate(-22deg);
   pointer-events: none;
 }
-.earth-eyes { display: flex; position: absolute; z-index: 2; top: 55%; left: 24%; gap: 14px; transform: rotate(-8deg); }
+.earth-eyes { display: flex; position: absolute; z-index: 2; top: 47%; left: 24%; gap: 14px; transform: translateY(-50%) rotate(-8deg); }
 .earth-eyes i {
   display: block;
   width: clamp(17px, 4vw, 54px);
@@ -331,7 +333,7 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
 .arcade-map .launch-arena { position: absolute; inset: 0; }
 .arcade-map .map-stage {
   position: absolute;
-  inset: calc(165px + var(--safe-top)) 0 calc(107px + var(--safe-bottom));
+  inset: calc(var(--map-start, 165px) + var(--safe-top)) 0 calc(107px + var(--safe-bottom));
   width: 100%;
   height: auto;
   border: 0;
@@ -393,6 +395,11 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   transform: translateX(-50%) rotate(-.7deg);
 }
 .arcade-map .launch-status { color: #604112; }
+.arcade-map [data-controls="launch"] .launch-deck {
+  bottom: calc(67px + var(--safe-bottom));
+  pointer-events: none;
+}
+.arcade-map [data-controls="launch"] .launch-ball { pointer-events: auto; }
 .arcade-map .launch-cradle { height: 78px; }
 .arcade-map .launch-ball { width: 77px; height: 67px; }
 .arcade-map .launcher-ball { --size: 59px; border-width: 3px; }
@@ -489,7 +496,6 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   .intro-instructions li { padding: 7px 8px; font-size: .86rem; }
   .arcade-hud { inset-block-start: calc(57px + var(--safe-top)); }
   .arcade-game .prompt { top: calc(104px + var(--safe-top)); }
-  .arcade-map .map-stage { inset-block-start: calc(155px + var(--safe-top)); }
   .arcade-map .launch-deck {
     width: min(47vw, 290px);
     grid-template-columns: 1fr;
@@ -503,7 +509,7 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   .arcade-map .launch-label { display: none; }
   .arcade-map .launch-status {
     position: absolute;
-    bottom: -6px;
+    bottom: -14px;
     left: 50%;
     width: max-content;
     max-width: 44vw;
@@ -520,6 +526,38 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   .arcade-map .launch-fork { width: 73px; height: 56px; bottom: 12px; }
   .arcade-map .launcher-ball { --size: 52px; }
   .arcade-card .quiz-body { inset-block-start: calc(106px + var(--safe-top)); }
+}
+@media (max-width: 810px), (pointer: coarse) and (max-height: 500px) {
+  .arcade-map .quiz-body {
+    display: flex;
+    flex-direction: column;
+    padding-top: calc(var(--mobile-prompt-start, 104px) + var(--safe-top));
+  }
+  .arcade-map .prompt {
+    position: static;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
+    justify-items: center;
+    align-items: center;
+    gap: 4px 8px;
+    margin: 0 var(--edge-right) 8px var(--edge-left);
+    text-align: center;
+  }
+  .arcade-map .prompt > div:first-child { display: contents; }
+  .arcade-map .prompt :is(h3, p) { grid-column: 1 / -1; }
+  .arcade-map .prompt p { margin: 0; text-shadow: 1px 2px #14243d; }
+  .arcade-map .prompt:has(.question-timer:not([hidden])) p { grid-column: 2; }
+  .arcade-map .question-timer {
+    display: flex;
+    grid-column: 3;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+  }
+  .arcade-map .question-timer-value { font-size: 1.2rem; }
+  .arcade-map .question-timer-track { width: 44px; height: 4px; }
+  .arcade-map .launch-arena { position: relative; inset: auto; flex: 1; min-height: 0; }
+  .arcade-map .map-stage { inset-block-start: 0; }
 }
 @media (max-width: 485px) {
   .start-options { gap: 7px; }
@@ -538,7 +576,6 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   .arcade-game .prompt h3 { font-size: clamp(2.1rem, 7.7vw, 3.1rem); }
   .arcade-game .prompt h3.long-country { font-size: clamp(1.62rem, 6vw, 2rem); }
   .arcade-game .prompt p { font-size: 1.1rem; }
-  .arcade-map:has(.long-country) .map-stage { inset-block-start: calc(177px + var(--safe-top)); }
   .arcade-map .quiz-actions:not(.result) button { font-size: 1.05rem; padding-inline: 8px; }
   .arcade-map .quiz-actions:not(.result) button svg { width: 15px; height: 15px; }
   .arcade-card .flag-stage { padding: 12px; align-content: center; }
@@ -552,14 +589,17 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   .arcade-hud { inset-block-start: calc(50px + var(--safe-top)); }
   body:is([data-play-state="intro"], [data-play-state="arena"]) .topbar-inner { height: calc(48px + var(--safe-top)); }
   .arcade-game .prompt { top: calc(93px + var(--safe-top)); }
-  .arcade-map .map-stage { inset-block: calc(150px + var(--safe-top)) calc(81px + var(--safe-bottom)); }
+  .arcade-map { --map-start: 150px; --mobile-prompt-start: 93px; }
+  .arcade-map .map-stage { inset-block-end: calc(81px + var(--safe-bottom)); }
   .arcade-map .launch-deck { bottom: calc(12px + var(--safe-bottom)); }
+  .arcade-map [data-controls="launch"] .launch-deck { bottom: calc(52px + var(--safe-bottom)); }
   .arcade-map .launch-cradle { height: 68px; }
   .arcade-map .launch-ball { height: 54px; }
   .arcade-map .launch-fork { width: 57px; height: 45px; bottom: 7px; }
   .arcade-map .launcher-ball { --size: 43px; }
   .arcade-map .quiz-actions { bottom: calc(13px + var(--safe-bottom)); }
   .arcade-map .launch-status { bottom: -2px; }
+  .arcade-map [data-controls="launch"] .launch-status { bottom: -9px; }
   .arcade-card .quiz-body { inset-block: calc(90px + var(--safe-top)) calc(9px + var(--safe-bottom)); gap: 6px; }
   .arcade-card .flag-stage { grid-template-columns: minmax(80px,.7fr) minmax(0,1fr); min-height: 0; gap: 8px; padding: 6px; }
   .arcade-card .flag-answers { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; }
@@ -575,6 +615,11 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
 }
 @media (max-height: 770px) {
   .start-game { grid-row: 2; }
+  .intro-timer-note { grid-row: 2; }
+  .intro-first .start-game { grid-row: 3; }
+}
+@media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
+  .arcade-map .prompt h3 { font-size: 2rem; }
 }
 @media (max-height: 550px) and (orientation: landscape) and (min-width: 600px) {
   .cartoon-intro {
@@ -586,7 +631,4 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   .intro-copy .intro-lede { text-align: left; }
   .intro-world-art, .intro-first .intro-world-art { grid-area: 1 / 2; width: min(36vw, 68svh); }
   .start-game { justify-self: start; }
-}
-@media (max-width: 485px) and (max-height: 550px) {
-  .arcade-map:has(.long-country) .map-stage { inset-block-start: calc(169px + var(--safe-top)); }
 }

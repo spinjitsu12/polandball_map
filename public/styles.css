@@ -160,7 +160,7 @@ h1,h2,h3{font-family:var(--hand);font-weight:400;line-height:1.05}
 }
 .eyes{
   position:absolute;
-  top:57%;
+  top:38%;
   left:27%;
   right:24%;
   height:20%;

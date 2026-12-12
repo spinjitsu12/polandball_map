@@ -6,9 +6,9 @@ Learn where countries are and recognize their flags with original Polandball-sty
 
 ## Play in a browser
 
-Choose a region or study pack before starting. The first visit also shows a short controls guide. Pick **Globe Launch** to practice locations or **Flag Match** to practice flags. The globe keeps its view between questions. Drag or swipe to spin Earth and reveal the bottom-right zoom controls. On a phone, pull the ball back and release when the dotted ring is on the target, or tap the ball and then the country. On a computer or tablet, select the country directly. You can also focus the globe and use the arrow keys and Enter.
+Choose a region or study pack before starting. The first visit also shows a short controls guide. Pick **Globe Launch** to practice locations or **Flag Match** to practice flags. The globe keeps its view between questions. Drag, swipe, or scroll with two fingers to spin Earth. Use the bottom-right zoom buttons or the plus and minus keys to zoom. On a phone, pull the ball back and release when the dotted ring is on the target, or tap the ball and then the country. On a computer or tablet, select the country directly. You can also focus the globe and use the arrow keys and Enter.
 
-Your score is the number you get right without hints out of the total questions. A direct hit leaves a dab of flag-colored paint where the ball lands. After a map miss, a dashed route shows the distance to the correct country's closest border. In Settings, choose a 20-second timer or Untimed practice, change the globe controls or distance units, and adjust the theme, volume, and sound effects.
+Your score is the number you get right without hints out of the total questions. A hit without a hint paints the country with its flag and leaves a splat for the rest of the round. After a map miss, a dashed route shows the distance to the correct country's closest border. In Settings, choose a 20-second timer or Untimed practice, change the globe controls or distance units, and adjust the theme, volume, and sound effects.
 
 Each mode brings back its own missed and hinted questions. You can also review location and flag misses separately from the passport. Your progress and preferences are saved in the current browser.
 

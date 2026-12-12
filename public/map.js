@@ -14,6 +14,7 @@ function framed(bounds, aspect, padding = 1.18) {
 }
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const zoomStep = 1.25;
 
 const colors = {
   Africa: "#f4ce92",
@@ -104,27 +105,17 @@ export function mountMap(host, source, { bounds, onSelect }) {
     schedule();
   }
 
-  function zoom(factor, anchor, animate = true) {
-    const [left, top, previousWidth, height] = animate && motion ? motion.target : view;
+  function zoom(factor) {
+    const [left, top, previousWidth, height] = motion?.target ?? view;
     const width = clamp(previousWidth * factor, 4, world[2] * 1.22);
     if (width === previousWidth) return;
-    let { x, y } = anchor ?? { x: left + previousWidth / 2, y: top + height / 2 };
-    // A wheel event in the letterbox should zoom the map, not the surrounding margin.
-    if (anchor && (x < view[0] || x > view[0] + view[2] || y < view[1] || y > view[1] + view[3])) {
-      x = left + previousWidth / 2;
-      y = top + height / 2;
-    }
-    const scale = width / previousWidth;
-    moveView([x + (left - x) * scale, y + (top - y) * scale, width, height * scale], animate);
+    const nextHeight = height * width / previousWidth;
+    moveView([left + (previousWidth - width) / 2, top + (height - nextHeight) / 2, width, nextHeight], true);
   }
 
-  function toMap(x, y) {
-    const box = svg.getBoundingClientRect();
+  function pan(dx, dy) {
     const scale = viewScale();
-    return {
-      x: view[0] + (x - box.left - (width - view[2] * scale) / 2) / scale,
-      y: view[1] + (y - box.top - (height - view[3] * scale) / 2) / scale
-    };
+    moveView([view[0] + dx / scale, view[1] + dy / scale, view[2], view[3]]);
   }
 
   function hitTest(pointerX, pointerY) {
@@ -164,7 +155,7 @@ export function mountMap(host, source, { bounds, onSelect }) {
   let moved = false;
   let down;
   svg.addEventListener("pointerdown", event => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || pointers.size === 2) return;
     if (pointers.size === 0) {
       motion = null;
       down = [event.clientX, event.clientY];
@@ -179,22 +170,11 @@ export function mountMap(host, source, { bounds, onSelect }) {
     if (!before) return;
     const now = [event.clientX, event.clientY];
     pointers.set(event.pointerId, now);
-    const other = [...pointers].find(([id]) => id !== event.pointerId)?.[1];
-    if (other) {
-      const previousDistance = Math.hypot(before[0] - other[0], before[1] - other[1]);
-      const distance = Math.hypot(now[0] - other[0], now[1] - other[1]);
-      if (distance && previousDistance) {
-        const center = toMap((now[0] + other[0]) / 2, (now[1] + other[1]) / 2);
-        zoom(previousDistance / distance, center, false);
-      }
-      return;
-    }
     const wasMoved = moved;
     moved ||= Math.hypot(now[0] - down[0], now[1] - down[1]) > 5;
     if (!moved) return;
     const [lastX, lastY] = wasMoved ? before : down;
-    const scale = viewScale();
-    moveView([view[0] + (lastX - now[0]) / scale, view[1] + (lastY - now[1]) / scale, view[2], view[3]]);
+    pan((lastX - now[0]) / pointers.size, (lastY - now[1]) / pointers.size);
   });
   svg.addEventListener("pointerup", event => {
     if (!pointers.delete(event.pointerId)) return;
@@ -205,8 +185,9 @@ export function mountMap(host, source, { bounds, onSelect }) {
 
   svg.addEventListener("wheel", event => {
     event.preventDefault();
-    const point = toMap(event.clientX, event.clientY);
-    if (event.deltaY) zoom(event.deltaY < 0 ? .83 : 1 / .83, point);
+    if (pointers.size || event.ctrlKey || !(event.deltaX || event.deltaY)) return;
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1;
+    pan(event.deltaX * unit, event.deltaY * unit);
   }, { passive: false });
 
   host.addEventListener("keydown", event => {
@@ -215,8 +196,8 @@ export function mountMap(host, source, { bounds, onSelect }) {
       ArrowLeft: [-.12, 0], ArrowRight: [.12, 0],
       ArrowUp: [0, -.12], ArrowDown: [0, .12]
     };
-    if (event.key === "+" || event.key === "=") zoom(.72);
-    else if (event.key === "-") zoom(1.38);
+    if (event.key === "+" || event.key === "=") zoom(1 / zoomStep);
+    else if (event.key === "-") zoom(zoomStep);
     else if (event.key === "0") moveView(resetView(), true);
     else if (event.key === "Enter" || event.key === " ") {
       const box = svg.getBoundingClientRect();
@@ -232,7 +213,7 @@ export function mountMap(host, source, { bounds, onSelect }) {
   for (const button of host.querySelectorAll("[data-zoom]")) {
     button.addEventListener("click", () => {
       if (button.dataset.zoom === "reset") moveView(resetView(), true);
-      else zoom(button.dataset.zoom === "in" ? .8 : 1.25);
+      else zoom(button.dataset.zoom === "in" ? 1 / zoomStep : zoomStep);
     });
   }
 

@@ -11,7 +11,7 @@ import { distanceToCountry } from "./distance.js?v=0.1.0";
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
 const numbers = new Intl.NumberFormat();
-const phoneControls = matchMedia("(pointer: coarse) and (max-width: 767px)");
+const phoneControls = matchMedia("(pointer: coarse) and (max-width: 767px), (pointer: coarse) and (max-height: 500px)");
 const state = { started: false, startRegion: "", mode: "map", review: false, region: "world", atlasRegion: "world", atlasQuery: "", atlasId: null };
 const modes = [
   { id: "map", label: "Globe Launch" },
@@ -106,7 +106,7 @@ try {
 function startRound({ intro = false } = {}) {
   const mode = state.review ? "review" : state.mode;
   const questions = createRound(regionBank(state.region), mode, progress, { intro, reviewKind: state.mode });
-  round = { questions, index: 0, correct: 0 };
+  round = { questions, index: 0, correct: 0, found: new Map() };
   prepareQuestion();
   render();
 }
@@ -133,7 +133,10 @@ function answer(id, { shot = false, timedOut = false, miss = null, impact = null
   const correct = id === question.id;
   const assisted = Boolean(question.hinted);
   question.result = { id, correct, shot, timedOut, miss, impact, assisted };
-  if (correct && !assisted) round.correct++;
+  if (correct && !assisted) {
+    round.correct++;
+    if (shot) round.found.set(id, impact);
+  }
   recordAnswer(progress, question, correct, { assisted });
   if (!state.review && round.index + 1 < round.questions.length) {
     const retry = practiceFollowup(question, correct, { assisted });
@@ -274,10 +277,11 @@ function renderIntro() {
           </div>
         </div>
         ${showGuide ? `<ol class="intro-instructions">
-          <li><i>${icon("globe", 24)}</i><div><strong>Spin the globe.</strong> Swipe or drag to find the country and reveal the zoom buttons.</div></li>
+          <li><i>${icon("globe", 24)}</i><div><strong>Spin the globe.</strong> Drag, swipe, or scroll with two fingers. Tap or move the globe to reveal the zoom buttons.</div></li>
           <li><i>${icon("pin", 24)}</i><div><strong>Send the ball home.</strong> On a phone, pull back the ball, aim with the dots, and release. On a computer, click the country.</div></li>
           <li><i>${icon("flag", 24)}</i><div><strong>Try Flag Match.</strong> Pick the country that flies the flag.</div></li>
-        </ol>` : ""}
+        </ol>
+        <p class="intro-timer-note">For unlimited time, choose <strong>Untimed</strong> under <strong>Question timer</strong> in Settings.</p>` : ""}
         <button class="start-game" id="start-game" type="submit" disabled>${icon("play", 23)} Let’s play!</button>
       </form>
     </div>
@@ -385,7 +389,7 @@ function questionMarkup(question) {
 function launchMarkup(question, country) {
   const resolved = Boolean(question.result);
   return `<div class="launch-arena ${resolved ? "launch-resolved" : ""}">
-    ${mapMarkup("Interactive globe. Drag to spin, pinch or use plus and minus to zoom.")}
+    ${mapMarkup("Interactive globe. Drag or scroll to spin. Use the zoom buttons or plus and minus to zoom.")}
     <div class="launch-deck">
       <span class="launch-label" aria-hidden="true">${icon("rotate", 16)} <span>Swipe to spin</span></span>
       <div class="launch-cradle">
@@ -423,7 +427,7 @@ function syncGlobeControls() {
   tray.disabled = direct;
   tray.setAttribute("aria-hidden", String(direct));
   arena.querySelector("#launch-status").textContent = direct ? "Pick a country" : "Pull to aim\nTap to arm";
-  arena.querySelector(".map-stage").setAttribute("aria-label", `Interactive globe. Drag to spin, pinch or use plus and minus to zoom. ${direct ? "Click or tap a country to select it." : "Pull back the ball and release to launch, or tap the ball and then the country."} Use the arrow keys and Enter to select at the crosshair.`);
+  arena.querySelector(".map-stage").setAttribute("aria-label", `Interactive globe. Drag or scroll to spin. Use the zoom buttons or plus and minus to zoom. ${direct ? "Click or tap a country to select it." : "Pull back the ball and release to launch, or tap the ball and then the country."} Use the arrow keys and Enter to select at the crosshair.`);
 }
 
 function mountPlayMap(question) {
@@ -434,7 +438,7 @@ function mountPlayMap(question) {
   map = mountGlobe(stage, atlas, {
     initial: gameFrame,
     onFrame: frame => { gameFrame = frame; },
-    onUserMove() {
+    onInteraction() {
       stage.dataset.showZoom = "true";
       clearTimeout(zoomDismiss);
       zoomDismiss = setTimeout(() => { delete stage.dataset.showZoom; }, 2100);
@@ -450,8 +454,12 @@ function mountPlayMap(question) {
       hint: question.hinted ? country.id : null
     }
   });
+  for (const [id, impact] of round.found) {
+    map.showFlag(id);
+    if (impact) map.showResidue(id, impact);
+  }
   if (result) {
-    if (result.correct && result.shot) {
+    if (result.correct && result.shot && result.assisted) {
       map.showFlag(country.id);
       if (result.impact) map.showResidue(country.id, result.impact);
     } else if (result.miss) map.showMiss(result.miss);
@@ -569,7 +577,7 @@ function renderAtlas() {
       </section>
       <section class="panel atlas-detail" aria-label="Atlas map">
         <div id="atlas-country"></div>
-        ${mapMarkup("World atlas map. Select a country to explore.")}
+        ${mapMarkup("World atlas map. Drag or scroll to pan. Use the zoom buttons to zoom. Select a country to explore.")}
       </section>
     </div>`;
   const { source, bounds } = regionalMap(state.atlasRegion);
