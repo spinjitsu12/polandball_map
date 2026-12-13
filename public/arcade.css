@@ -392,7 +392,7 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   bottom: calc(67px + var(--safe-bottom));
   pointer-events: none;
 }
-.arcade-map [data-controls="launch"] .launch-ball { pointer-events: auto; }
+.arcade-map [data-controls="launch"] .launch-ball:enabled { pointer-events: auto; }
 .arcade-map .launch-cradle { height: 78px; }
 .arcade-map .launch-ball { width: 77px; height: 67px; }
 .arcade-map .launcher-ball { --size: 59px; border-width: 3px; }
@@ -611,6 +611,62 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
 }
 @media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
   .arcade-map .prompt h3 { font-size: 2rem; }
+}
+@media (min-width: 811px) and (hover: hover) and (pointer: fine) {
+  .arcade-map .launch-arena[data-controls="launch"] {
+    --mouse-launch-bottom: clamp(53px, 14vh, 148px);
+  }
+  .arcade-map [data-controls="launch"] .map-stage {
+    inset-block-end: calc(var(--mouse-launch-bottom) + clamp(30px, 6vh, 44px) + var(--safe-bottom));
+  }
+  .arcade-map [data-controls="launch"] .launch-deck {
+    bottom: calc(var(--mouse-launch-bottom) + var(--safe-bottom));
+    grid-template-columns: minmax(0, 1fr) 98px minmax(0, 1fr);
+    gap: 16px;
+    width: min(64vw, 500px);
+    min-height: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    transform: translateX(-50%);
+  }
+  .arcade-map [data-controls="launch"] .launch-cradle {
+    justify-self: center;
+    width: 98px;
+    height: clamp(63px, 11vh, 88px);
+  }
+  .arcade-map [data-controls="launch"] .launch-ball {
+    width: 84px;
+    height: clamp(54px, 9vh, 76px);
+  }
+  .arcade-map [data-controls="launch"] .launcher-ball { --size: clamp(47px, 8vh, 66px); }
+  .arcade-map [data-controls="launch"] .launch-fork {
+    width: clamp(60px, 11vh, 86px);
+    height: clamp(48px, 8vh, 70px);
+    filter: drop-shadow(1px 3px 0 #142644a6);
+  }
+  .arcade-map [data-controls="launch"] :is(.launch-label, .launch-status) {
+    align-self: end;
+    padding: 6px 10px;
+    color: var(--cream);
+    background: #192947e8 var(--grain);
+    border: 1px solid #7287ad;
+    border-radius: 9px 6px 8px 7px;
+    box-shadow: 2px 2px #15243e;
+    font-size: 1.06rem;
+  }
+  .arcade-map [data-controls="launch"] .launch-label { justify-self: end; }
+  .arcade-map [data-controls="launch"] .launch-status { justify-self: start; text-align: left; }
+  .arcade-map .launch-preview {
+    stroke: #ffe3a2;
+    filter: drop-shadow(0 1px 0 #172943);
+  }
+  .arcade-map .launch-reticle[data-ready="true"] {
+    fill: #ffdb8a;
+    stroke: #fff4d7;
+    filter: drop-shadow(0 1px 0 #172943);
+  }
 }
 @media (max-height: 550px) and (orientation: landscape) and (min-width: 600px) {
   .cartoon-intro {

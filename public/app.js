@@ -1,19 +1,19 @@
 import { icon } from "./icons.js";
-import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.5.0";
-import { mountMap } from "./map.js?v=0.5.0";
-import { mountGlobe } from "./globe.js?v=0.5.0";
-import { mountLauncher } from "./launch.js?v=0.5.0";
-import { playSound, unlockSound } from "./sound.js";
-import { setupSettings } from "./settings.js?v=0.5.0";
-import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.5.0";
+import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.5.1";
+import { mountMap } from "./map.js?v=0.5.1";
+import { mountGlobe } from "./globe.js?v=0.5.1";
+import { mountLauncher } from "./launch.js?v=0.5.1";
+import { playSound, unlockSound } from "./sound.js?v=0.5.1";
+import { setupSettings } from "./settings.js?v=0.5.1";
+import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.5.1";
 import { mountQuestionTimer } from "./question-timer.js";
-import { distanceToCountry } from "./distance.js?v=0.5.0";
+import { distanceToCountry } from "./distance.js?v=0.5.1";
 
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
 const numbers = new Intl.NumberFormat();
 const hitLeewayKm = 2;
-const phoneControls = matchMedia("(pointer: coarse) and (max-width: 767px), (pointer: coarse) and (max-height: 500px)");
+const launchInstruction = "Pull back to aim\nRelease to launch";
 const state = { started: false, startRegion: "", mode: "map", review: false, region: "world", atlasRegion: "world", atlasQuery: "", atlasId: null };
 const modes = [
   { id: "map", name: "Globe Launch", symbol: "globe", description: "Find the country on the globe." },
@@ -50,7 +50,6 @@ const settings = setupSettings({
     if (!pickerOpen && !screen.querySelector(".shot-active")) timer?.resume();
   }
 });
-phoneControls.addEventListener("change", syncGlobeControls);
 for (const event of ["pointerdown", "pointerup", "click", "keydown"]) {
   document.addEventListener(event, unlockSound, { capture: true, passive: true });
 }
@@ -342,7 +341,7 @@ function renderIntro() {
         </div>
         ${showGuide ? `<ol class="intro-instructions">
           <li><i>${icon("globe", 24)}</i><div><strong>Explore the globe.</strong> Drag or scroll to spin. Pinch to zoom, or tap the globe for zoom buttons.</div></li>
-          <li><i>${icon("pin", 24)}</i><div><strong>Send the ball home.</strong> On a phone, pull back the ball, aim with the dots, and release. On a computer, click the country.</div></li>
+          <li><i>${icon("pin", 24)}</i><div><strong>Send the ball home.</strong> Pull back the ball and release when the dotted ring is on the country.</div></li>
           <li><i>${icon("flag", 24)}</i><div><strong>Try Flag Match.</strong> Pick the country that flies the flag.</div></li>
         </ol>
         <p class="intro-timer-note">For unlimited time, choose <strong>Untimed</strong> under <strong>Question timer</strong> in Settings.</p>` : ""}
@@ -455,18 +454,25 @@ function questionMarkup(question) {
 
 function launchMarkup(question, country) {
   const resolved = Boolean(question.result);
-  return `<div class="launch-arena ${resolved ? "launch-resolved" : ""}">
-    ${mapMarkup("Interactive globe. Drag or scroll to spin. Pinch, use the zoom buttons, or press plus and minus to zoom.")}
+  const controls = settings.current().controls;
+  const direct = controls === "pick";
+  return `<div class="launch-arena ${resolved ? "launch-resolved" : ""}" data-controls="${controls}">
+    ${mapMarkup(globeInstructions(direct))}
     <div class="launch-deck">
-      <span class="launch-label" aria-hidden="true">${icon("rotate", 16)} <span>Swipe to spin</span></span>
+      <span class="launch-label" aria-hidden="true">${icon("rotate", 16)} <span>Drag globe to spin</span></span>
       <div class="launch-cradle">
         <svg class="launch-fork" width="76" height="62" viewBox="0 0 76 62" fill="none" aria-hidden="true"><path d="M5 45c17 12 47 14 65 1M18 17c-1 13 5 27 17 34l-2 7 10 1 3-9c8-7 14-22 13-34" stroke="#322c40" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M18 17c-1 13 5 27 17 34l-2 7 10 1 3-9c8-7 14-22 13-34" stroke="#c57e43" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><path d="m12 18 11-2m32 0 10 1" stroke="#ffedab" stroke-width="4" stroke-linecap="round"/></svg>
-        <button class="launch-ball" type="button" id="launch-ball" aria-label="Arm countryball for ${escape(country.name)}" aria-pressed="false" ${resolved ? "disabled" : ""}>${countryball(country.id, "launcher-ball")}</button>
+        <button class="launch-ball" type="button" id="launch-ball" aria-label="Arm countryball for ${escape(country.name)}" aria-pressed="false" aria-hidden="${direct}" ${resolved || direct ? "disabled" : ""}>${countryball(country.id, "launcher-ball")}</button>
       </div>
-      <p class="launch-status" id="launch-status" role="status">${resolved ? (question.result.correct ? "Home!" : "Try another") : "Pull to aim\nTap to arm"}</p>
+      <p class="launch-status" id="launch-status" role="status">${resolved ? (question.result.correct ? "Home!" : "Try another") : direct ? "Pick a country" : launchInstruction}</p>
     </div>
     <svg class="launch-overlay" aria-hidden="true"></svg>
   </div>`;
+}
+
+function globeInstructions(direct) {
+  const aim = direct ? "Click or tap a country to select it." : "Pull back the ball and release to launch. Select the ball and then the country to launch with two taps or clicks.";
+  return `Interactive globe. Drag or scroll to spin. Pinch, use the zoom buttons, or press plus and minus to zoom. ${aim} Use the arrow keys and Enter to select at the crosshair.`;
 }
 
 function mapMarkup(description) {
@@ -484,8 +490,7 @@ function mapMarkup(description) {
 function syncGlobeControls() {
   const arena = screen.querySelector(".launch-arena:not(.launch-resolved)");
   if (!arena) return;
-  const preference = settings.current().controls;
-  const controls = preference === "auto" ? (phoneControls.matches ? "launch" : "pick") : preference;
+  const controls = settings.current().controls;
   if (arena.dataset.controls === controls) return;
   const direct = controls === "pick";
   launcher?.disarm();
@@ -493,8 +498,8 @@ function syncGlobeControls() {
   const tray = arena.querySelector("#launch-ball");
   tray.disabled = direct;
   tray.setAttribute("aria-hidden", String(direct));
-  arena.querySelector("#launch-status").textContent = direct ? "Pick a country" : "Pull to aim\nTap to arm";
-  arena.querySelector(".map-stage").setAttribute("aria-label", `Interactive globe. Drag or scroll to spin. Pinch, use the zoom buttons, or press plus and minus to zoom. ${direct ? "Click or tap a country to select it." : "Pull back the ball and release to launch, or tap the ball and then the country."} Use the arrow keys and Enter to select at the crosshair.`);
+  arena.querySelector("#launch-status").textContent = direct ? "Pick a country" : launchInstruction;
+  arena.querySelector(".map-stage").setAttribute("aria-label", globeInstructions(direct));
 }
 
 function mountPlayMap(question) {
@@ -565,6 +570,7 @@ function mountPlayMap(question) {
         palette: correct ? map.flagPaintColors(country.id) : undefined
       };
     },
+    onPull(pointerType) { if (pointerType === "mouse") playSound("pull"); },
     onLaunch() { playSound("launch"); },
     onImpact(result) {
       playSound(result.correct ? "hit" : "miss");
@@ -576,11 +582,10 @@ function mountPlayMap(question) {
     onFinish(result) { answer(result.id, { shot: true, miss: result.miss }); },
     onArmChange(armed) {
       arena.classList.toggle("is-armed", armed);
-      notice.textContent = armed ? "Tap the globe" : "Pull to aim\nTap to arm";
+      notice.textContent = armed ? "Choose a spot on the globe" : launchInstruction;
     },
-    onNotice() { notice.textContent = "Choose a spot on the globe."; }
+    onNotice() { notice.textContent = "Aim inside the globe"; }
   });
-  syncGlobeControls();
 }
 
 function formatDistance(km, unit) {

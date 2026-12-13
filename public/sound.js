@@ -3,6 +3,10 @@ const masterVolume = .44;
 const silence = .0001;
 
 const effects = {
+  pull: {
+    tones: [{ pitch: 178, slide: 322, length: .098, volume: .082, wave: "triangle" }],
+    texture: { pitch: 720, slide: 1060, length: .071, volume: .041 }
+  },
   launch: {
     tones: [
       { pitch: 390, slide: 670, length: .069, volume: .12, wave: "triangle" },

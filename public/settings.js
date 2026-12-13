@@ -1,16 +1,15 @@
 import { icon } from "./icons.js";
-import { chooseOption } from "./region-dialog.js?v=0.5.0";
-import { setSoundEnabled, setSoundVolume, soundEnabled } from "./sound.js";
+import { chooseOption } from "./region-dialog.js?v=0.5.1";
+import { setSoundEnabled, setSoundVolume, soundEnabled } from "./sound.js?v=0.5.1";
 
 const preferenceKey = "worldball-settings-v1";
-const defaults = { theme: "system", unit: "km", volume: 1, timed: true, controls: "auto" };
+const defaults = { theme: "system", unit: "km", volume: 1, timed: true, controls: "launch" };
 const themes = [
   { id: "system", name: "System" },
   { id: "light", name: "Light" },
   { id: "dark", name: "Dark" }
 ];
 const globeControls = [
-  { id: "auto", name: "Automatic" },
   { id: "launch", name: "Drag to launch" },
   { id: "pick", name: "Click or tap" }
 ];

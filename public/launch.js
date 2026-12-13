@@ -1,6 +1,7 @@
 const svgNamespace = "http://www.w3.org/2000/svg";
 const pullThreshold = 7;
 const maximumPull = 112;
+const mouseMaximumPull = 285;
 const splatDuration = 300;
 const reboundDuration = 385;
 const inkShape = "M-3-14Q1-22 5-14Q7-8 14-11Q23-13 17-5Q11-1 18 4Q26 12 16 11Q9 9 7 16Q4 24-2 16Q-6 8-12 13Q-21 19-19 9Q-17 4-22 2Q-30-3-19-6Q-11-6-13-13Q-17-21-7-17Z";
@@ -67,7 +68,7 @@ function drawBall(sprite, x, y, width = 1, height = width, rotation = 0, axis = 
  * Points use client coordinates. resolveTarget returns { playable, correct } and
  * may attach game data that is preserved for onImpact and onFinish.
  */
-export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, impactOutline, onLaunch, onImpact, onFinish, onArmChange, onNotice }) {
+export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, impactOutline, onPull, onLaunch, onImpact, onFinish, onArmChange, onNotice }) {
   const field = arena.querySelector(".map-stage");
   const art = tray.querySelector("[data-launch-art], .countryball") ?? tray.firstElementChild;
   const fork = arena.querySelector(".launch-fork");
@@ -87,7 +88,11 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     class: "launch-reticle", r: "9", fill: "#fff9eb", "fill-opacity": ".38",
     stroke: "var(--launch-ink, #172d63)", "stroke-width": "2.4"
   });
-  guide.append(line, reticle);
+  const aimPoint = svgElement("circle", {
+    class: "launch-reticle-point", r: "2", fill: "#fff9eb",
+    stroke: "var(--launch-ink, #172d63)", "stroke-width": "1.2", display: "none"
+  });
+  guide.append(line, reticle, aimPoint);
 
   const elastic = svgElement("g", { class: "launch-elastic", display: "none", fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" });
   const band = svgElement("path", { stroke: "var(--launch-band, #5c3549)", "stroke-width": 4.5 });
@@ -203,7 +208,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     if (drag?.moved || shot) schedule();
   }
 
-  function pullDestination(pointer) {
+  function touchDestination(pointer) {
     const dx = pointer.x - pointer.originX;
     const dy = pointer.y - pointer.originY;
     const visibleLeft = Math.max(layout.fieldLeft, 0);
@@ -231,6 +236,50 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     }
   }
 
+  function pullDestination(pointer) {
+    if (pointer.type !== "mouse") {
+      touchDestination(pointer);
+      return;
+    }
+
+    const dx = pointer.x - pointer.originX;
+    const dy = pointer.y - pointer.originY;
+    const left = Math.max(layout.fieldLeft, 0) + 2;
+    const right = Math.min(layout.fieldRight, layout.viewportWidth) - 2;
+    const top = Math.max(layout.fieldTop, 0) + 2;
+    const bottom = Math.min(layout.fieldBottom, layout.viewportHeight) - 2;
+    const xRange = clamp(dx < 0 ? pointer.originX - 4 : layout.viewportWidth - pointer.originX - 4, 8, mouseMaximumPull);
+    const yRange = clamp(dy < 0 ? pointer.originY - 4 : layout.viewportHeight - pointer.originY - 4, 8, mouseMaximumPull);
+    pointer.fromX = layout.ballX + clamp(dx, -xRange, xRange);
+    pointer.fromY = layout.ballY + clamp(dy, -yRange, yRange);
+
+    // Give small adjustments more room while keeping the ends of each pull range predictable.
+    const distance = Math.hypot(dx, dy);
+    const active = 1 - pointer.threshold / Math.max(distance, pointer.threshold);
+    const pullX = clamp(Math.abs(dx) * active / (xRange - pointer.threshold), 0, 1);
+    const pullY = clamp(Math.abs(dy) * active / (yRange - pointer.threshold), 0, 1);
+    const aimX = pullX * (.55 + .45 * pullX);
+    const aimY = pullY * (.55 + .45 * pullY);
+    const x = mix(clamp(layout.ballX, left, right), dx < 0 ? right : left, aimX);
+    const y = mix(clamp(layout.ballY, top, bottom), dy < 0 ? bottom : top, aimY);
+    pointer.targetX = x;
+    pointer.targetY = y;
+    if (!canAim || canAim(x, y)) return;
+
+    // The globe is a disc clipped by the map viewport. Stay on its visible edge instead of overshooting it.
+    const centerX = (left + right) / 2;
+    const centerY = (top + bottom) / 2;
+    if (!canAim(centerX, centerY)) return;
+    let inside = 0, outside = 1;
+    for (let i = 0; i < 12; i++) {
+      const fraction = (inside + outside) / 2;
+      if (canAim(mix(centerX, x, fraction), mix(centerY, y, fraction))) inside = fraction;
+      else outside = fraction;
+    }
+    pointer.targetX = mix(centerX, x, inside);
+    pointer.targetY = mix(centerY, y, inside);
+  }
+
   function inField(x, y) {
     return x >= layout.fieldLeft && x <= layout.fieldRight && y >= layout.fieldTop && y <= layout.fieldBottom;
   }
@@ -252,7 +301,22 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     pose.angle = clamp(offsetX * .29, -23, 23);
   }
 
+  function mouseAtRest(pointer) {
+    return pointer.type === "mouse"
+      && Math.hypot(pointer.x - pointer.originX, pointer.y - pointer.originY) < pointer.threshold;
+  }
+
+  function hideAim() {
+    guide.setAttribute("display", "none");
+    elastic.setAttribute("display", "none");
+    clearSprite();
+  }
+
   function drawAim() {
+    if (mouseAtRest(drag)) {
+      hideAim();
+      return;
+    }
     pullDestination(drag);
     const { left, top, ballX, ballY } = layout;
     const path = curveBetween(drag.fromX, drag.fromY, drag.targetX, drag.targetY, ballX, ballY, aimCurve);
@@ -264,6 +328,11 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     reticle.setAttribute("cx", path.x - left);
     reticle.setAttribute("cy", path.y - top);
     reticle.setAttribute("data-ready", String(ready));
+    if (drag.type === "mouse") {
+      aimPoint.setAttribute("cx", path.x - left);
+      aimPoint.setAttribute("cy", path.y - top);
+      aimPoint.removeAttribute("display");
+    } else aimPoint.setAttribute("display", "none");
     guide.setAttribute("opacity", ready ? "1" : ".48");
     guide.removeAttribute("display");
   }
@@ -416,7 +485,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     onFinish?.(current.result, current.point);
   }
 
-  function launch(x, y, fromX, fromY) {
+  function launch(x, y, fromX, fromY, pointerType) {
     if (destroyed || shot || drag || !Number.isFinite(x) || !Number.isFinite(y)) return false;
     if (!layout || layoutDirty) measure();
     const point = { x, y };
@@ -443,7 +512,9 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
       result,
       noMotion,
       started: performance.now(),
-      duration: noMotion ? 55 : clamp(166 + distance * .125, 184, 245),
+      duration: noMotion ? 55 : pointerType === "mouse"
+        ? clamp(135 + distance * .11, 150, 225)
+        : clamp(166 + distance * .125, 184, 245),
       impactAt: null,
       held: initialPose,
       contact: {},
@@ -480,7 +551,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     event.preventDefault();
     measure();
     drag = {
-      id: event.pointerId, originX: event.clientX, originY: event.clientY, x: event.clientX, y: event.clientY,
+      id: event.pointerId, type: event.pointerType, originX: event.clientX, originY: event.clientY, x: event.clientX, y: event.clientY,
       threshold: clamp((layout.viewportHeight - event.clientY) * .18, 3, pullThreshold), moved: false
     };
     tray.setPointerCapture(event.pointerId);
@@ -494,6 +565,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
       drag.moved = true;
       setArmed(false);
       setState("pulling");
+      onPull?.(drag.type);
     }
   }
 
@@ -506,6 +578,10 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     if (drag?.id !== event.pointerId) return;
     track(event);
     const pointer = drag;
+    if (pointer.moved && mouseAtRest(pointer)) {
+      cancelPull();
+      return;
+    }
     resetDrag(event.pointerId);
     if (!pointer.moved) {
       setArmed(!armed);
@@ -513,19 +589,27 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     }
     if (layoutDirty) measure();
     pullDestination(pointer);
-    launch(pointer.targetX, pointer.targetY, pointer.fromX, pointer.fromY);
+    launch(pointer.targetX, pointer.targetY, pointer.fromX, pointer.fromY, pointer.type);
   });
 
-  function cancelPull(event) {
-    if (drag?.id !== event.pointerId) return;
-    resetDrag(event.pointerId);
-    elastic.setAttribute("display", "none");
-    clearSprite();
+  function cancelPull() {
+    if (!drag) return;
+    resetDrag(drag.id);
+    hideAim();
     setState(armed ? "armed" : "idle");
   }
 
-  listen(tray, "pointercancel", cancelPull);
-  listen(tray, "lostpointercapture", cancelPull);
+  function cancelPointer(event) {
+    if (drag?.id === event.pointerId) cancelPull();
+  }
+
+  listen(tray, "pointercancel", cancelPointer);
+  listen(tray, "lostpointercapture", cancelPointer);
+  listen(window, "keydown", event => {
+    if (event.key !== "Escape" || drag?.type !== "mouse") return;
+    event.preventDefault();
+    cancelPull();
+  });
   listen(tray, "dragstart", event => event.preventDefault());
   listen(tray, "click", event => {
     if (event.detail === 0 && !shot && !drag) setArmed(!armed);
