@@ -1,6 +1,6 @@
 import "./vendor/d3-array.min.js";
 import "./vendor/d3-geo.min.js";
-import { projectAtlas, unprojectAtlas } from "./distance.js?v=0.4.0";
+import { projectAtlas, unprojectAtlas } from "./distance.js?v=0.4.1";
 
 const d3 = globalThis.d3;
 const sphere = { type: "Sphere" };
@@ -8,7 +8,6 @@ const grid = d3.geoGraticule().step([20, 20])();
 const caches = new WeakMap();
 const flagImages = new Map();
 const flagPalettes = new Map();
-const residueOutline = new Path2D("M-17 0C-20-1-14-4-10-4C-8-7-4-6-1-5C2-6 5-5 8-4C12-5 16-3 18-2C22 0 17 3 12 3C10 6 5 4 2 5C-2 7-6 3-9 5C-12 5-12 2-16 3C-21 3-20 1-17 0Z");
 const orbitCentres = {
   Africa: [22, 4],
   Asia: [85, 29],
@@ -216,7 +215,6 @@ export function mountGlobe(host, atlas, {
   let frame = null;
   let motion;
   const paints = new Map();
-  const residues = new Map();
   let animationUntil = 0;
   let route;
   let locked = false;
@@ -324,73 +322,6 @@ export function mountGlobe(host, atlas, {
     return colors;
   }
 
-  function leaveResidue(country, position, duration = 0) {
-    if (!country?.path || !position) return;
-    const [lon, lat] = position;
-    const local = d3.geoRotation([-lon, -lat]).invert;
-    const residue = {
-      country,
-      position,
-      east: local([1, 0]),
-      south: local([0, -1]),
-      image: flagImage(country.id),
-      start: performance.now(),
-      duration: media.matches ? 0 : Math.min(duration, 240)
-    };
-    residues.set(country.id, residue);
-    animationUntil = Math.max(animationUntil, residue.start + residue.duration);
-    schedule();
-  }
-
-  function paintResidue(residue, now) {
-    const { country, position, east, south, image, start, duration } = residue;
-    const progress = duration ? clamp((now - start) / duration, 0, 1) : 1;
-    if (progress === 1) residue.duration = 0;
-    const depth = Math.cos(d3.geoDistance(camera, position));
-    if (depth <= 0) return;
-    const [x, y] = projection(position);
-    if (x < -25 || x > size.width + 25 || y < -25 || y > size.height + 25) return;
-    const [eastX, eastY] = projection(east);
-    const [southX, southY] = projection(south);
-    const radius = projection.scale();
-    const basis = radius * Math.sin(radians);
-    const settle = 1 - (1 - progress) ** 3;
-    const scale = Math.min(radius / 520, .95);
-
-    ctx.save();
-    ctx.clip(outlineFor(country).shape, "evenodd");
-    // Orient the flattened puddle on the surface so the silhouette follows the globe's curvature.
-    ctx.transform((eastX - x) / basis, (eastY - y) / basis, (southX - x) / basis, (southY - y) / basis, x, y);
-    ctx.rotate(-.13);
-    ctx.scale(scale * (.65 + .35 * settle + .12 * Math.sin(progress * Math.PI)), scale * (1.27 - .27 * settle));
-    ctx.globalAlpha *= clamp(depth * 5, 0, 1);
-
-    ctx.save();
-    ctx.translate(0, 1.5);
-    ctx.fillStyle = "#26223259";
-    ctx.fill(residueOutline);
-    ctx.restore();
-
-    ctx.save();
-    ctx.clip(residueOutline);
-    ctx.globalAlpha *= .9;
-    ctx.fillStyle = "#f7e5b1";
-    ctx.fillRect(-22, -8, 44, 16);
-    if (image.complete && image.naturalWidth) ctx.drawImage(image, -22, -8, 44, 16);
-    ctx.restore();
-
-    ctx.strokeStyle = "#241f32c7";
-    ctx.lineWidth = 1.05;
-    ctx.stroke(residueOutline);
-    ctx.beginPath();
-    ctx.moveTo(-11.5, -.9);
-    ctx.quadraticCurveTo(-8, -3.2, -4.7, -2.5);
-    ctx.strokeStyle = "#fff9e8b3";
-    ctx.lineWidth = .85;
-    ctx.stroke();
-    ctx.restore();
-  }
-
   function paintFlag(paint, now) {
     const { country, image, impact, start, duration } = paint;
     const spread = duration ? clamp((now - start) / duration, 0, 1) : 1;
@@ -482,7 +413,6 @@ export function mountGlobe(host, atlas, {
     for (const paint of paints.values()) {
       if (d3.geoDistance(camera, paint.country.position) <= viewRadius + paint.country.paintRadius) paintFlag(paint, now);
     }
-    for (const residue of residues.values()) paintResidue(residue, now);
     if (route) paintRoute();
 
     if (r <= corner + 2) {
@@ -793,11 +723,7 @@ export function mountGlobe(host, atlas, {
       const paint = { country, image: flagImage(countryId), impact: origin, duration: origin && !media.matches ? duration : 0, start: performance.now() };
       paints.set(countryId, paint);
       animationUntil = Math.max(animationUntil, paint.start + paint.duration);
-      if (origin) leaveResidue(country, origin, duration);
       schedule();
-    },
-    showResidue(countryId, atlasPoint) {
-      leaveResidue(model.countries.get(countryId), unprojectAtlas(atlasPoint));
     },
     showMiss(miss) {
       if (!miss?.origin || !miss.destination) return;

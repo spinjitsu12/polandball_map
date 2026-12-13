@@ -1,6 +1,6 @@
 # Worldball
 
-Browser version **v0.4.0**.
+Browser version **v0.4.1**.
 
 Learn where countries are and recognize their flags with original Polandball-style characters. Both games cover 195 countries, including all 193 UN members plus Vatican City (Holy See) and Palestine. In the browser, practice the whole world, one of six continents, one of 24 focus regions, or a study pack such as The Stans, Baltic States, or Benelux.
 
@@ -8,7 +8,7 @@ Learn where countries are and recognize their flags with original Polandball-sty
 
 Choose a region or study pack before starting. Use **Choose multiple regions…** at the bottom of the picker to combine regions in one round. The first visit also shows a short controls guide. Pick **Globe Launch** to practice locations or **Flag Match** to practice flags. The globe keeps its view between questions. Drag, swipe, or scroll with two fingers to spin Earth. Pinch on a touchscreen, use the bottom-right zoom buttons, or press the plus and minus keys to zoom. On a phone, pull the ball back and release when the dotted ring is on the target, or tap the ball and then the country. On a computer or tablet, select the country directly. You can also focus the globe and use the arrow keys and Enter.
 
-Each round asks about every country in your selection. Missed and hinted questions get one retry at the end. Your score is the number you get right without hints out of the total questions. Shots within 2 km of the correct country's border count as hits. A hit without a hint paints the country with its flag and leaves a splat inside its borders for the rest of the round. After a map miss, a dashed route shows the distance to the correct country's closest border. In Settings, choose a 20-second timer or Untimed practice, change the globe controls or distance units, and adjust the theme, volume, and sound effects.
+Each round asks about every country in your selection. Missed and hinted questions get one retry at the end. Your score is the number you get right without hints out of the total questions. Shots within 2 km of the correct country's border count as hits. The splat fades as the flag spreads across the country. After a hit without a hint, the flag stays for the rest of the round. After a map miss, a dashed route shows the distance to the correct country's closest border. In Settings, choose a 20-second timer or Untimed practice, change the globe controls or distance units, and adjust the theme, volume, and sound effects.
 
 Each mode brings back its own missed and hinted questions. You can also review location and flag misses separately from the passport. Your progress and preferences are saved in the current browser.
 

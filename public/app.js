@@ -1,13 +1,13 @@
 import { icon } from "./icons.js";
-import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.4.0";
-import { mountMap } from "./map.js?v=0.4.0";
-import { mountGlobe } from "./globe.js?v=0.4.0";
-import { mountLauncher } from "./launch.js?v=0.4.0";
+import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.4.1";
+import { mountMap } from "./map.js?v=0.4.1";
+import { mountGlobe } from "./globe.js?v=0.4.1";
+import { mountLauncher } from "./launch.js?v=0.4.1";
 import { playSound, unlockSound } from "./sound.js";
-import { setupSettings } from "./settings.js?v=0.4.0";
-import { chooseRegions } from "./region-dialog.js?v=0.4.0";
+import { setupSettings } from "./settings.js?v=0.4.1";
+import { chooseRegions } from "./region-dialog.js?v=0.4.1";
 import { mountQuestionTimer } from "./question-timer.js";
-import { distanceToCountry } from "./distance.js?v=0.4.0";
+import { distanceToCountry } from "./distance.js?v=0.4.1";
 
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
@@ -125,7 +125,7 @@ try {
 function startRound({ intro = false } = {}) {
   const mode = state.review ? "review" : state.mode;
   const questions = createRound(regionBank(state.region), mode, progress, { intro, reviewKind: state.mode });
-  round = { questions, index: 0, correct: 0, found: new Map() };
+  round = { questions, index: 0, correct: 0, found: new Set() };
   prepareQuestion();
   render();
 }
@@ -148,16 +148,16 @@ function nextQuestion() {
   screen.querySelector("#question-title")?.focus({ preventScroll: true });
 }
 
-function answer(id, { shot = false, timedOut = false, miss = null, impact = null } = {}) {
+function answer(id, { shot = false, timedOut = false, miss = null } = {}) {
   const question = currentQuestion();
   if (!question || question.result || question.hidden?.has(id)) return;
   if (!shot && !timedOut && timer?.pause() <= 0) return answer(null, { timedOut: true });
   const correct = id === question.id;
   const assisted = Boolean(question.hinted);
-  question.result = { id, correct, shot, timedOut, miss, impact, assisted };
+  question.result = { id, correct, shot, timedOut, miss, assisted };
   if (correct && !assisted) {
     round.correct++;
-    if (shot) round.found.set(id, impact);
+    if (shot) round.found.add(id);
   }
   recordAnswer(progress, question, correct, { assisted });
   const retry = practiceFollowup(question, correct, { assisted });
@@ -508,15 +508,10 @@ function mountPlayMap(question) {
       hint: question.hinted ? country.id : null
     }
   });
-  for (const [id, impact] of round.found) {
-    map.showFlag(id);
-    if (impact) map.showResidue(id, impact);
-  }
+  for (const id of round.found) map.showFlag(id);
   if (result) {
-    if (result.correct && result.shot && result.assisted) {
-      map.showFlag(country.id);
-      if (result.impact) map.showResidue(country.id, result.impact);
-    } else if (result.miss) map.showMiss(result.miss);
+    if (result.correct && result.shot && result.assisted) map.showFlag(country.id);
+    else if (result.miss) map.showMiss(result.miss);
     else if (!result.correct) map.reveal(country.id);
     map.flush();
     return;
@@ -565,7 +560,7 @@ function mountPlayMap(question) {
         map.showFlag(country.id, result.impact, duration);
       }
     },
-    onFinish(result) { answer(result.id, { shot: true, miss: result.miss, impact: result.impact }); },
+    onFinish(result) { answer(result.id, { shot: true, miss: result.miss }); },
     onArmChange(armed) {
       arena.classList.toggle("is-armed", armed);
       notice.textContent = armed ? "Tap the globe" : "Pull to aim\nTap to arm";
