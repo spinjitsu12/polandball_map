@@ -1,6 +1,6 @@
 import "./vendor/d3-array.min.js";
 import "./vendor/d3-geo.min.js";
-import { projectAtlas, unprojectAtlas } from "./distance.js?v=0.5.1";
+import { projectAtlas, unprojectAtlas } from "./distance.js?v=0.6.0";
 
 const d3 = globalThis.d3;
 const sphere = { type: "Sphere" };
@@ -30,6 +30,21 @@ const palettes = {
   }
 };
 
+const desktopPalettes = {
+  light: {
+    water: ["#d6ebd8", "#a0cec6", "#679faf", "#346884"], grid: "#326c8254", border: "#294851",
+    coast: "#eaf0ce99", context: "#cbd2b8", halo: "#98cbd759", rim: "#173d55", sun: "#fff2c8df",
+    daylight: "#fff5c945", shade: "#16324d5c",
+    land: ["#e9c784", "#c5b9d7", "#e9ac9a", "#a8caaa", "#e8b490", "#8ebdb9"]
+  },
+  dark: {
+    water: ["#b4dcd5", "#77b1bd", "#4a7c9e", "#2b4e75"], grid: "#bfd7ea44", border: "#26374d",
+    coast: "#eedcb47a", context: "#b2b9ac", halo: "#87b5f863", rim: "#142943", sun: "#ffe4a8d6",
+    daylight: "#ffe9ba38", shade: "#18264d6b",
+    land: ["#dcbb7e", "#b6a9d0", "#dea593", "#99bd9e", "#d8ad92", "#83afb8"]
+  }
+};
+
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const longitude = value => ((value + 180) % 360 + 360) % 360 - 180;
 const minZoom = .78;
@@ -38,6 +53,27 @@ const zoomDuration = 205;
 const zoomStep = 1.25;
 const radians = Math.PI / 180;
 const eased = fraction => 1 - (1 - fraction) ** 3;
+let paperGrain;
+
+function atlasPaper() {
+  if (paperGrain) return paperGrain;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const context = canvas.getContext("2d");
+  const grain = context.createImageData(canvas.width, canvas.height);
+  let seed = 57325;
+  for (let offset = 0; offset < grain.data.length; offset += 4) {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    const tone = seed & 0x10000 ? 255 : 23;
+    grain.data[offset] = grain.data[offset + 1] = grain.data[offset + 2] = tone;
+    grain.data[offset + 3] = (seed >>> 24) % 17;
+  }
+  context.putImageData(grain, 0, 0);
+  paperGrain = canvas;
+  return canvas;
+}
 
 function sampleFlagColors(image) {
   if (!image.complete || !image.naturalWidth) return undefined;
@@ -178,7 +214,7 @@ function viewFor(region, focus, countries) {
 }
 
 export function mountGlobe(host, atlas, {
-  initial, focusIds, region = "world", onFrame, onPick, onInteraction, enabled = true, selection = {}
+  initial, focusIds, region = "world", desktop = false, onFrame, onPick, onInteraction, enabled = true, selection = {}
 } = {}) {
   const model = prepareAtlas(atlas);
   const canvas = document.createElement("canvas");
@@ -187,6 +223,7 @@ export function mountGlobe(host, atlas, {
   canvas.style.touchAction = "none";
   host.prepend(canvas);
   const ctx = canvas.getContext("2d");
+  const paper = desktop ? ctx.createPattern(atlasPaper(), "repeat") : null;
   const projection = d3.geoOrthographic().clipAngle(90).precision(.45);
   const path = d3.geoPath(projection, ctx);
   const svgPath = d3.geoPath(projection);
@@ -207,7 +244,7 @@ export function mountGlobe(host, atlas, {
   const events = new AbortController();
   const listen = (node, event, handler, options) => node.addEventListener(event, handler, { ...options, signal: events.signal });
 
-  const starting = viewFor(region, focusIds, model.countries);
+  const starting = desktop ? [2, 16, 1.02] : viewFor(region, focusIds, model.countries);
   let camera = Array.isArray(initial) && initial.length === 3 && initial.every(Number.isFinite) ? [...initial] : [...starting];
   camera[2] = clamp(camera[2], minZoom, maxZoom);
   let lastCamera;
@@ -264,7 +301,7 @@ export function mountGlobe(host, atlas, {
     canvas.style.width = "100%";
     canvas.style.height = "100%";
     ctx.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
-    size = { width, height, x: width / 2, y: height / 2, radius: Math.min(width, height) * .473 };
+    size = { width, height, x: width / 2, y: height / 2, radius: Math.min(width, height) * (desktop ? .452 : .473) };
     changed = true;
     schedule();
   }
@@ -374,30 +411,78 @@ export function mountGlobe(host, atlas, {
     dot(destination, 4.4, "#f8dc76");
   }
 
+  function paintAtmosphere(x, y, r, palette) {
+    const feather = Math.min(27, r * .092);
+    const glow = ctx.createRadialGradient(x, y, r * .96, x, y, r + feather);
+    glow.addColorStop(0, palette.halo);
+    glow.addColorStop(1, "transparent");
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - r - feather, y - r - feather, 2 * (r + feather), 2 * (r + feather));
+  }
+
+  function paintRim(x, y, r, palette) {
+    ctx.beginPath();
+    for (let index = 0; index <= 160; index++) {
+      const angle = index * Math.PI / 80;
+      const offset = Math.sin(angle * 9) * .65 + Math.cos(angle * 13) * .31;
+      const sx = x + Math.cos(angle) * (r + offset), sy = y + Math.sin(angle) * (r + offset);
+      if (index === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = desktop ? palette.rim : palette.border;
+    ctx.lineWidth = desktop ? 3 : 2.5;
+    ctx.stroke();
+    if (!desktop) return;
+
+    const sunlight = ctx.createLinearGradient(x - r, y, x + r * .35, y - r);
+    sunlight.addColorStop(0, "transparent");
+    sunlight.addColorStop(.40, palette.sun);
+    sunlight.addColorStop(.68, palette.sun);
+    sunlight.addColorStop(1, "transparent");
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(.1, r - 2.6), Math.PI * .95, Math.PI * 1.64);
+    ctx.strokeStyle = sunlight;
+    ctx.lineWidth = 1.9;
+    ctx.stroke();
+  }
+
   function paintGlobe(now) {
     const { width, height, x, y, radius } = size;
     const r = radius * camera[2];
     const moving = pointers.size || motion;
     const level = moving && camera[2] < 2.4 ? 1 : 0;
-    const palette = palettes[document.documentElement.dataset.theme === "dark" ? "dark" : "light"];
+    const palette = (desktop ? desktopPalettes : palettes)[document.documentElement.dataset.theme === "dark" ? "dark" : "light"];
+    const corner = Math.hypot(x, y);
     ctx.clearRect(0, 0, width, height);
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
-    const ocean = ctx.createRadialGradient(x - .33 * r, y - .43 * r, .06 * r, x, y, 1.12 * r);
-    for (const [index, colour] of palette.water.entries()) ocean.addColorStop(index / 2, colour);
+    if (desktop && r <= corner + 2) paintAtmosphere(x, y, r, palette);
+    const ocean = desktop
+      ? ctx.createRadialGradient(x - .38 * r, y - .46 * r, .04 * r, x - .12 * r, y - .14 * r, 1.08 * r)
+      : ctx.createRadialGradient(x - .33 * r, y - .43 * r, .06 * r, x, y, 1.12 * r);
+    for (const [index, colour] of palette.water.entries()) ocean.addColorStop(index / (palette.water.length - 1), colour);
     trace(sphere, ocean, null);
 
     trace(grid, null, palette.grid, .85);
     trace(model.context[level], palette.context, palette.border, .66);
     for (let index = 0; index < model.byRegion.length; index++) {
-      trace(model.byRegion[index][level], palette.land[index], palette.border, .81);
+      trace(model.byRegion[index][level], palette.land[index], desktop ? palette.coast : palette.border, desktop ? 2 : .81);
+      if (desktop) {
+        ctx.strokeStyle = palette.border;
+        ctx.lineWidth = .92;
+        ctx.stroke();
+      }
     }
 
-    const wash = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+    const wash = desktop
+      ? ctx.createRadialGradient(x - .35 * r, y - .45 * r, .21 * r, x - .09 * r, y - .12 * r, 1.1 * r)
+      : ctx.createLinearGradient(x - r, y - r, x + r, y + r);
     wash.addColorStop(0, palette.daylight);
-    wash.addColorStop(.64, "transparent");
+    wash.addColorStop(desktop ? .56 : .64, "transparent");
     wash.addColorStop(1, palette.shade);
     trace(sphere, wash, null);
+    if (paper) trace(sphere, paper, null);
 
     const marked = selection.hint ?? selection.correct ?? selection.located;
     if (marked && !paints.has(marked) && model.countries.has(marked)) {
@@ -408,27 +493,13 @@ export function mountGlobe(host, atlas, {
     for (const country of model.markers) {
       if (!paints.has(country.id) && country.id !== marked) dot(country.position, camera[2] >= 1.5 ? 3 : 2.45, "#fff1c7");
     }
-    const corner = Math.hypot(x, y);
     const viewRadius = Math.asin(Math.min(1, (corner + 12) / r));
     for (const paint of paints.values()) {
       if (d3.geoDistance(camera, paint.country.position) <= viewRadius + paint.country.paintRadius) paintFlag(paint, now);
     }
     if (route) paintRoute();
 
-    if (r <= corner + 2) {
-      ctx.beginPath();
-      for (let index = 0; index <= 160; index++) {
-        const angle = index * Math.PI / 80;
-        const offset = Math.sin(angle * 9) * .65 + Math.cos(angle * 13) * .31;
-        const sx = x + Math.cos(angle) * (r + offset), sy = y + Math.sin(angle) * (r + offset);
-        if (index === 0) ctx.moveTo(sx, sy);
-        else ctx.lineTo(sx, sy);
-      }
-      ctx.closePath();
-      ctx.strokeStyle = palette.border;
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-    }
+    if (r <= corner + 2) paintRim(x, y, r, palette);
   }
 
   function render(now) {

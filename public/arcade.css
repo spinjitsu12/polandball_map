@@ -612,57 +612,145 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
 @media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
   .arcade-map .prompt h3 { font-size: 2rem; }
 }
+.arcade-map .launch-cancel-zone {
+  position: absolute;
+  z-index: 5;
+  inset: auto auto calc(20px + var(--safe-bottom)) var(--edge-left);
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  width: clamp(150px, 21vw, 185px);
+  min-height: 44px;
+  align-items: center;
+  align-content: center;
+  gap: 2px 7px;
+  padding: 4px 8px;
+  text-align: left;
+  color: #ffe8c1;
+  background: #1a2948 var(--grain);
+  border: 2px dashed #ebba83;
+  border-radius: 13px 9px 12px 10px;
+  box-shadow: 2px 3px #142139;
+  pointer-events: none;
+}
+.arcade-map .launch-arena:has(.launch-cancel-zone:not([hidden])) ~ .quiz-actions #skip { visibility: hidden; }
+.arcade-map .launch-cancel-zone > svg { grid-row: 1 / 3; }
+.arcade-map .launch-cancel-zone :is(strong, span) { grid-column: 2; }
+.arcade-map .launch-cancel-zone strong { font: 1.02rem/1 var(--hand); }
+.arcade-map .launch-cancel-zone span { font-size: .74rem; line-height: 1.1; }
+.arcade-map .launch-cancel-zone kbd {
+  padding: 1px 4px;
+  font: inherit;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+.arcade-map .launch-cancel-zone[data-hovered="true"] {
+  color: #3e2632;
+  background-color: #ffd099;
+  border-color: #523648;
+  border-style: solid;
+  box-shadow: 2px 3px #142139, 0 0 14px #ffd09970;
+}
+.arcade-map .launch-cradle:has(.launch-ball:is([data-launch-state="pulling"], [data-launch-state="flight"])) .launch-rest-band {
+  visibility: hidden;
+}
+.arcade-map [data-desktop="true"] .map-stage:focus-visible {
+  outline-color: #f0cd8e;
+  outline-offset: -3px;
+}
+.arcade-map [data-desktop="true"]:has(.launch-cancel-zone:not([hidden])) .map-stage:focus-visible {
+  outline-color: transparent;
+}
+.arcade-map [data-desktop="true"]:has(.launch-cancel-zone:not([hidden])) .map-crosshair { display: none; }
+@media (max-height: 550px) {
+  .arcade-map .launch-cancel-zone { bottom: calc(13px + var(--safe-bottom)); }
+}
 @media (min-width: 811px) and (hover: hover) and (pointer: fine) {
-  .arcade-map .launch-arena[data-controls="launch"] {
-    --mouse-launch-bottom: clamp(53px, 14vh, 148px);
+  .arcade-map:has(.launch-arena[data-desktop="true"]) {
+    background:
+      radial-gradient(ellipse at 50% 41%, #78b7e64c, transparent 60%),
+      radial-gradient(ellipse at 15% 86%, #5066b04a, transparent 53%),
+      radial-gradient(1.5px 1.5px at 23px 27px, #fff2bbaf 76%, transparent),
+      radial-gradient(1px 1px at 57px 18px, #d8f1ff8d 82%, transparent),
+      radial-gradient(1.5px 1.5px at 6px 56px, #d8f1ff60 85%, transparent),
+      var(--grain), var(--night-deep);
+    background-size: auto, auto, 151px 137px, 101px 99px, 129px 111px, 160px 160px, auto;
   }
-  .arcade-map [data-controls="launch"] .map-stage {
-    inset-block-end: calc(var(--mouse-launch-bottom) + clamp(30px, 6vh, 44px) + var(--safe-bottom));
+  .arcade-map .launch-arena[data-desktop="true"] {
+    --desk-field-top: clamp(91px, 12.2svh, 112px);
+    --desk-floor: clamp(126px, 18.6svh, 168px);
+    --desk-cradle-height: clamp(62px, 9.6svh, 86px);
+    --desk-launch-gap: clamp(6px, .9svh, 9px);
   }
-  .arcade-map [data-controls="launch"] .launch-deck {
-    bottom: calc(var(--mouse-launch-bottom) + var(--safe-bottom));
-    grid-template-columns: minmax(0, 1fr) 98px minmax(0, 1fr);
-    gap: 16px;
-    width: min(64vw, 500px);
+  .arcade-map [data-desktop="true"] .map-stage {
+    inset-block: calc(var(--desk-field-top) + var(--safe-top)) calc(var(--desk-floor) + var(--safe-bottom));
+  }
+  .arcade-map:has(.launch-arena[data-desktop="true"]) .arcade-hud #play-mode { width: clamp(153px, 13vw, 183px); }
+  .arcade-map:has(.launch-arena[data-desktop="true"]) .arcade-hud #play-region { width: clamp(159px, 17vw, 225px); }
+  .arcade-map:has(.launch-arena[data-desktop="true"]) .prompt {
+    top: calc(clamp(101px, 13.6svh, 130px) + var(--safe-top));
+  }
+  .arcade-map:has(.launch-arena[data-desktop="true"]) .prompt > div:first-child { max-width: min(29vw, 420px); }
+  .arcade-map:has(.launch-arena[data-desktop="true"]) .prompt h3 { font-size: clamp(2rem, 4.4vw, 4.25rem); }
+  .arcade-map:has(.launch-arena[data-desktop="true"]) .prompt h3.long-country { font-size: clamp(1.65rem, 3.2vw, 3.25rem); }
+  .arcade-map [data-desktop="true"] .launch-deck {
+    bottom: calc(var(--desk-floor) - var(--desk-cradle-height) - var(--desk-launch-gap) + var(--safe-bottom));
+    grid-template-columns: minmax(0, 1fr) 104px minmax(0, 1fr);
+    gap: clamp(10px, 1.7vw, 26px);
+    width: min(64vw, 548px);
     min-height: 0;
     padding: 0;
+    pointer-events: none;
     background: none;
     border: 0;
     box-shadow: none;
     transform: translateX(-50%);
   }
-  .arcade-map [data-controls="launch"] .launch-cradle {
+  .arcade-map [data-desktop="true"] .launch-deck::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    left: 50%;
+    bottom: -2px;
+    width: clamp(86px, 9vw, 133px);
+    height: 18px;
+    background: radial-gradient(ellipse, #0e1936b0 14%, #0e193600 72%);
+    transform: translateX(-50%);
+  }
+  .arcade-map [data-desktop="true"] .launch-cradle {
     justify-self: center;
-    width: 98px;
-    height: clamp(63px, 11vh, 88px);
+    width: 104px;
+    height: var(--desk-cradle-height);
   }
-  .arcade-map [data-controls="launch"] .launch-ball {
-    width: 84px;
-    height: clamp(54px, 9vh, 76px);
+  .arcade-map [data-desktop="true"] .launch-ball {
+    width: 86px;
+    height: clamp(52px, 7.8svh, 70px);
+    padding-bottom: 7px;
   }
-  .arcade-map [data-controls="launch"] .launcher-ball { --size: clamp(47px, 8vh, 66px); }
-  .arcade-map [data-controls="launch"] .launch-fork {
-    width: clamp(60px, 11vh, 86px);
-    height: clamp(48px, 8vh, 70px);
-    filter: drop-shadow(1px 3px 0 #142644a6);
+  .arcade-map [data-desktop="true"] .launch-ball:focus-visible { outline-color: #ffda87; }
+  .arcade-map [data-desktop="true"] .launcher-ball { --size: clamp(44px, 6.7svh, 62px); }
+  .arcade-map [data-desktop="true"] .launch-fork-desktop {
+    bottom: 0;
+    width: clamp(72px, 11.8svh, 106px);
+    height: auto;
+    filter: drop-shadow(1px 3px #142644a6);
   }
-  .arcade-map [data-controls="launch"] :is(.launch-label, .launch-status) {
-    align-self: end;
-    padding: 6px 10px;
-    color: var(--cream);
-    background: #192947e8 var(--grain);
-    border: 1px solid #7287ad;
-    border-radius: 9px 6px 8px 7px;
-    box-shadow: 2px 2px #15243e;
-    font-size: 1.06rem;
+  .arcade-map [data-desktop="true"] :is(.launch-label, .launch-status) {
+    align-self: center;
+    padding: 5px 9px;
+    color: #4b341c;
+    background: #ffe8b9 var(--grain);
+    border: 1.5px solid #382c36;
+    border-radius: 10px 7px 11px 6px;
+    box-shadow: 2px 2px #172541;
+    font: 1.1rem/1.05 var(--hand);
   }
-  .arcade-map [data-controls="launch"] .launch-label { justify-self: end; }
-  .arcade-map [data-controls="launch"] .launch-status { justify-self: start; text-align: left; }
-  .arcade-map .launch-preview {
+  .arcade-map [data-desktop="true"] .launch-label { justify-self: end; transform: rotate(-1deg); }
+  .arcade-map [data-desktop="true"] .launch-status { justify-self: start; text-align: left; transform: rotate(.8deg); }
+  .arcade-map [data-desktop="true"] .launch-preview {
     stroke: #ffe3a2;
     filter: drop-shadow(0 1px 0 #172943);
   }
-  .arcade-map .launch-reticle[data-ready="true"] {
+  .arcade-map [data-desktop="true"] .launch-reticle[data-ready="true"] {
     fill: #ffdb8a;
     stroke: #fff4d7;
     filter: drop-shadow(0 1px 0 #172943);

@@ -1,19 +1,20 @@
 import { icon } from "./icons.js";
-import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.5.1";
-import { mountMap } from "./map.js?v=0.5.1";
-import { mountGlobe } from "./globe.js?v=0.5.1";
-import { mountLauncher } from "./launch.js?v=0.5.1";
-import { playSound, unlockSound } from "./sound.js?v=0.5.1";
-import { setupSettings } from "./settings.js?v=0.5.1";
-import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.5.1";
+import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.6.0";
+import { mountMap } from "./map.js?v=0.6.0";
+import { mountGlobe } from "./globe.js?v=0.6.0";
+import { mountLauncher } from "./launch.js?v=0.6.0";
+import { playSound, unlockSound } from "./sound.js?v=0.6.0";
+import { setupSettings } from "./settings.js?v=0.6.0";
+import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.6.0";
 import { mountQuestionTimer } from "./question-timer.js";
-import { distanceToCountry } from "./distance.js?v=0.5.1";
+import { distanceToCountry } from "./distance.js?v=0.6.0";
 
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
 const numbers = new Intl.NumberFormat();
 const hitLeewayKm = 2;
 const launchInstruction = "Pull back to aim\nRelease to launch";
+const desktopLaunch = matchMedia("(hover: hover) and (pointer: fine)");
 const state = { started: false, startRegion: "", mode: "map", review: false, region: "world", atlasRegion: "world", atlasQuery: "", atlasId: null };
 const modes = [
   { id: "map", name: "Globe Launch", symbol: "globe", description: "Find the country on the globe." },
@@ -452,26 +453,62 @@ function questionMarkup(question) {
   </div>`;
 }
 
+function slingshotArt(desktop) {
+  if (!desktop) return `<svg class="launch-fork launch-fork-mobile" width="76" height="62" viewBox="0 0 76 62" fill="none" aria-hidden="true">
+    <path d="M5 45c17 12 47 14 65 1M18 17c-1 13 5 27 17 34l-2 7 10 1 3-9c8-7 14-22 13-34" stroke="#322c40" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M18 17c-1 13 5 27 17 34l-2 7 10 1 3-9c8-7 14-22 13-34" stroke="#c57e43" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="m12 18 11-2m32 0 10 1" stroke="#ffedab" stroke-width="4" stroke-linecap="round"/>
+  </svg>`;
+
+  return `<svg class="launch-fork launch-fork-desktop" width="76" height="62" viewBox="0 0 76 62" fill="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="launch-wood" x1="10%" y1="0%" x2="90%" y2="85%">
+        <stop stop-color="#ffdd91"/><stop offset=".53" stop-color="#d17c49"/><stop offset="1" stop-color="#8b4639"/>
+      </linearGradient>
+    </defs>
+    <path d="M10 12q5-8 13-3c-.8 10 1.4 17 9 24l6 4c10-6 16-15 17-27q6-5 13 0c.4 20-12 31-23 38l2 7q.4 5-6 5l-10-.5q-4-.4-3-5l1-7C15 39 8 26 10 12Z"
+      fill="url(#launch-wood)" stroke="#1c2338" stroke-width="3.5" stroke-linejoin="round"/>
+    <path d="M13 13c-2 10 3 23 14 29m30-17c-3 6-7 12-14 16m20-29c-.2 11-3 18-8 24"
+      stroke="#884739" stroke-opacity=".75" stroke-width="1.1" stroke-linecap="round"/>
+    <path d="M14 12c-.9 8 2 14 5 18m3 4 4 4m24-8c6-5 9-11 10-18m-4 23-4 5"
+      stroke="#ffe3a3" stroke-width="1.2" stroke-linecap="round"/>
+    <path d="M29 46q7 2 16-.7l2 10q.6 5-7 5l-8-.4q-6-.1-4-5Z"
+      fill="#326576" stroke="#20283c" stroke-width="1.9" stroke-linejoin="round"/>
+    <path d="m29 49 15-1.7m-15 5 16-1.5m-17 5 17-1.2m-15 4 13-.9"
+      stroke="#9accbe" stroke-opacity=".78" stroke-width="1.2" stroke-linecap="round"/>
+    <path class="launch-rest-band" d="M18 17q19 14 43 0" stroke="#563340" stroke-width="4.3" stroke-linecap="round"/>
+    <path d="m11 14 13 1.5m31 .3 13-2m-56 4.8 11 1.3m32 .4 12-2"
+      stroke="#f6c778" stroke-width="2.5" stroke-linecap="round"/>
+    <circle cx="18" cy="17" r="1.6" fill="#fff3c9"/><circle cx="61" cy="17" r="1.6" fill="#fff3c9"/>
+  </svg>`;
+}
+
 function launchMarkup(question, country) {
   const resolved = Boolean(question.result);
   const controls = settings.current().controls;
   const direct = controls === "pick";
-  return `<div class="launch-arena ${resolved ? "launch-resolved" : ""}" data-controls="${controls}">
+  const desktop = desktopLaunch.matches;
+  return `<div class="launch-arena ${resolved ? "launch-resolved" : ""}" data-controls="${controls}" data-desktop="${desktop}">
     ${mapMarkup(globeInstructions(direct))}
     <div class="launch-deck">
       <span class="launch-label" aria-hidden="true">${icon("rotate", 16)} <span>Drag globe to spin</span></span>
       <div class="launch-cradle">
-        <svg class="launch-fork" width="76" height="62" viewBox="0 0 76 62" fill="none" aria-hidden="true"><path d="M5 45c17 12 47 14 65 1M18 17c-1 13 5 27 17 34l-2 7 10 1 3-9c8-7 14-22 13-34" stroke="#322c40" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M18 17c-1 13 5 27 17 34l-2 7 10 1 3-9c8-7 14-22 13-34" stroke="#c57e43" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><path d="m12 18 11-2m32 0 10 1" stroke="#ffedab" stroke-width="4" stroke-linecap="round"/></svg>
+        ${slingshotArt(desktop)}
         <button class="launch-ball" type="button" id="launch-ball" aria-label="Arm countryball for ${escape(country.name)}" aria-pressed="false" aria-hidden="${direct}" ${resolved || direct ? "disabled" : ""}>${countryball(country.id, "launcher-ball")}</button>
       </div>
       <p class="launch-status" id="launch-status" role="status">${resolved ? (question.result.correct ? "Home!" : "Try another") : direct ? "Pick a country" : launchInstruction}</p>
+    </div>
+    <div class="launch-cancel-zone" data-cancel-drop hidden aria-hidden="true">
+      ${icon("close", 20)}
+      <strong>Release here to cancel</strong>
+      <span><kbd>Esc</kbd> also cancels</span>
     </div>
     <svg class="launch-overlay" aria-hidden="true"></svg>
   </div>`;
 }
 
 function globeInstructions(direct) {
-  const aim = direct ? "Click or tap a country to select it." : "Pull back the ball and release to launch. Select the ball and then the country to launch with two taps or clicks.";
+  const aim = direct ? "Click or tap a country to select it." : "Pull back the ball and release to launch. Release in the cancel area or press Escape to cancel a mouse pull. Select the ball and then the country to launch with two taps or clicks.";
   return `Interactive globe. Drag or scroll to spin. Pinch, use the zoom buttons, or press plus and minus to zoom. ${aim} Use the arrow keys and Enter to select at the crosshair.`;
 }
 
@@ -509,6 +546,7 @@ function mountPlayMap(question) {
   const arena = screen.querySelector(".launch-arena");
   map = mountGlobe(stage, atlas, {
     initial: gameFrame,
+    desktop: arena.dataset.desktop === "true",
     onFrame: frame => { gameFrame = frame; },
     onInteraction() {
       stage.dataset.showZoom = "true";
