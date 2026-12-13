@@ -1,20 +1,41 @@
 import { icon } from "./icons.js";
+import { chooseOption } from "./region-dialog.js?v=0.5.0";
 import { setSoundEnabled, setSoundVolume, soundEnabled } from "./sound.js";
 
 const preferenceKey = "worldball-settings-v1";
 const defaults = { theme: "system", unit: "km", volume: 1, timed: true, controls: "auto" };
-const themes = ["system", "light", "dark"];
-const globeControls = ["auto", "launch", "pick"];
+const themes = [
+  { id: "system", name: "System" },
+  { id: "light", name: "Light" },
+  { id: "dark", name: "Dark" }
+];
+const globeControls = [
+  { id: "auto", name: "Automatic" },
+  { id: "launch", name: "Drag to launch" },
+  { id: "pick", name: "Click or tap" }
+];
+const pickers = [
+  { key: "theme", title: "Theme", options: themes },
+  {
+    key: "unit", title: "Distance units",
+    options: [{ id: "km", name: "Kilometers (km)" }, { id: "mi", name: "Miles (mi)" }]
+  },
+  {
+    key: "timed", title: "Question timer",
+    options: [{ id: "timed", name: "Timed (20s)" }, { id: "untimed", name: "Untimed" }]
+  },
+  { key: "controls", title: "Globe controls", options: globeControls }
+];
 
 function readPreferences() {
   try {
     const saved = JSON.parse(localStorage.getItem(preferenceKey)) ?? {};
     return {
-      theme: themes.includes(saved.theme) ? saved.theme : defaults.theme,
+      theme: themes.some(option => option.id === saved.theme) ? saved.theme : defaults.theme,
       unit: saved.unit === "mi" ? "mi" : defaults.unit,
       volume: Number.isFinite(saved.volume) ? Math.min(1, Math.max(0, saved.volume)) : defaults.volume,
       timed: saved.timed !== false,
-      controls: globeControls.includes(saved.controls) ? saved.controls : defaults.controls
+      controls: globeControls.some(option => option.id === saved.controls) ? saved.controls : defaults.controls
     };
   } catch {
     return { ...defaults };
@@ -29,6 +50,17 @@ function writePreferences(preferences) {
   }
 }
 
+function pickerRow({ key, title }) {
+  const id = `settings-${key}`;
+  return `<div class="settings-row">
+    <label for="${id}" id="${id}-label">${title}</label>
+    <button class="picker-trigger" id="${id}" type="button" aria-haspopup="dialog"
+      aria-labelledby="${id}-label ${id}-value" ${key === "theme" ? "autofocus" : ""}>
+      <span class="picker-value" id="${id}-value"></span>${icon("chevron", 16)}
+    </button>
+  </div>`;
+}
+
 export function setupSettings({ trigger, onChange, onOpen, onClose }) {
   let preferences = readPreferences();
   const systemDark = matchMedia("(prefers-color-scheme: dark)");
@@ -41,36 +73,7 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
     <button class="settings-close" type="button" aria-label="Close settings">${icon("close")}</button>
   </div>
   <form class="settings-form" method="dialog">
-    <div class="settings-row">
-      <label for="settings-theme">Theme</label>
-      <select class="settings-select" id="settings-theme" autofocus>
-        <option value="system">System</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select>
-    </div>
-    <div class="settings-row">
-      <label for="settings-unit">Distance units</label>
-      <select class="settings-select" id="settings-unit">
-        <option value="km">Kilometers (km)</option>
-        <option value="mi">Miles (mi)</option>
-      </select>
-    </div>
-    <div class="settings-row">
-      <label for="settings-timed">Question timer</label>
-      <select class="settings-select" id="settings-timed">
-        <option value="timed">Timed (20s)</option>
-        <option value="untimed">Untimed</option>
-      </select>
-    </div>
-    <div class="settings-row">
-      <label for="settings-controls">Globe controls</label>
-      <select class="settings-select" id="settings-controls">
-        <option value="auto">Automatic</option>
-        <option value="launch">Drag to launch</option>
-        <option value="pick">Click or tap</option>
-      </select>
-    </div>
+    ${pickers.map(pickerRow).join("")}
     <div class="settings-row">
       <label for="settings-volume">Volume</label>
       <div class="settings-volume-control">
@@ -90,10 +93,7 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
   </form>`;
   document.body.append(dialog);
 
-  const theme = dialog.querySelector("#settings-theme");
-  const unit = dialog.querySelector("#settings-unit");
-  const timed = dialog.querySelector("#settings-timed");
-  const controls = dialog.querySelector("#settings-controls");
+  const choices = pickers.map(picker => ({ ...picker, button: dialog.querySelector(`#settings-${picker.key}`) }));
   const volume = dialog.querySelector("#settings-volume");
   const volumeLabel = dialog.querySelector(".settings-volume-value");
   const sfx = dialog.querySelector("#settings-sfx");
@@ -113,22 +113,27 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
     volume.setAttribute("aria-valuetext", `${volume.value} percent`);
   }
 
-  function update() {
-    const next = {
-      theme: theme.value,
-      unit: unit.value,
-      volume: Number(volume.value) / 100,
-      timed: timed.value === "timed",
-      controls: controls.value
-    };
-    const soundChanged = sfx.checked !== soundEnabled();
+  function chosenId(key) {
+    return key === "timed" ? (preferences.timed ? "timed" : "untimed") : preferences[key];
+  }
+
+  function showChoices() {
+    for (const { key, button, options } of choices) {
+      const choice = chosenId(key);
+      button.querySelector(".picker-value").textContent = options.find(({ id }) => id === choice).name;
+    }
+  }
+
+  function update(next, sound = soundEnabled()) {
+    const soundChanged = sound !== soundEnabled();
     const settingsChanged = Object.keys(defaults).some(key => next[key] !== preferences[key]);
     if (!soundChanged && !settingsChanged) return;
 
     preferences = next;
-    if (soundChanged) setSoundEnabled(sfx.checked);
+    if (soundChanged) setSoundEnabled(sound);
     setSoundVolume(preferences.volume);
     showVolume();
+    showChoices();
     applyTheme();
     writePreferences(preferences);
     onChange?.(current());
@@ -136,10 +141,7 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
 
   function open() {
     if (dialog.open) return;
-    theme.value = preferences.theme;
-    unit.value = preferences.unit;
-    timed.value = preferences.timed ? "timed" : "untimed";
-    controls.value = preferences.controls;
+    showChoices();
     volume.value = Math.round(preferences.volume * 100);
     sfx.checked = soundEnabled();
     showVolume();
@@ -159,8 +161,24 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
     trigger?.focus({ preventScroll: true });
     onClose?.();
   });
-  dialog.addEventListener("change", update);
-  volume.addEventListener("input", update);
+  for (const { key, title, options, button } of choices) {
+    button.addEventListener("click", () => {
+      chooseOption({
+        opener: button,
+        title,
+        groups: [{ label: "", options }],
+        selected: chosenId(key),
+        onClose(id) {
+          if (!options.some(option => option.id === id)) return;
+          update({ ...preferences, [key]: key === "timed" ? id === "timed" : id });
+        }
+      });
+    });
+  }
+  const updateVolume = () => update({ ...preferences, volume: Number(volume.value) / 100 });
+  volume.addEventListener("input", updateVolume);
+  volume.addEventListener("change", updateVolume);
+  sfx.addEventListener("change", () => update(preferences, sfx.checked));
   systemDark.addEventListener("change", applyTheme);
   applyTheme();
   setSoundVolume(preferences.volume);

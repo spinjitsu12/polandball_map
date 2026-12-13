@@ -1,6 +1,6 @@
 # Worldball
 
-Browser version **v0.4.1**.
+Browser version **v0.5.0**.
 
 Learn where countries are and recognize their flags with original Polandball-style characters. Both games cover 195 countries, including all 193 UN members plus Vatican City (Holy See) and Palestine. In the browser, practice the whole world, one of six continents, one of 24 focus regions, or a study pack such as The Stans, Baltic States, or Benelux.
 

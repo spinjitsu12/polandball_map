@@ -1,6 +1,6 @@
 import "./vendor/d3-array.min.js";
 import "./vendor/d3-geo.min.js";
-import { projectAtlas, unprojectAtlas } from "./distance.js?v=0.4.1";
+import { projectAtlas, unprojectAtlas } from "./distance.js?v=0.5.0";
 
 const d3 = globalThis.d3;
 const sphere = { type: "Sphere" };

@@ -52,16 +52,17 @@ body:is([data-play-state="intro"], [data-play-state="arena"]) .nav a {
 body:is([data-play-state="intro"], [data-play-state="arena"]) .nav a[aria-current],
 body:is([data-play-state="intro"], [data-play-state="arena"]) .nav a:hover { color: var(--sun); }
 body:is([data-play-state="intro"], [data-play-state="arena"]) .settings-toggle {
-  width: 42px;
-  height: 40px;
-  color: var(--arcade-ink);
-  background: var(--cream);
-  border: 2px solid var(--arcade-ink);
-  border-radius: 47% 42% 44% 41%;
-  box-shadow: 2px 2px var(--night-deep);
-  transform: rotate(4deg);
+  color: var(--sun);
+  background: transparent;
 }
-body:is([data-play-state="intro"], [data-play-state="arena"]) .settings-toggle:hover { background: var(--sun); }
+body:is([data-play-state="intro"], [data-play-state="arena"]) .settings-toggle svg {
+  width: 24px;
+  height: 24px;
+  filter: drop-shadow(1px 2px var(--night-deep));
+  transform: rotate(-6deg);
+}
+body:is([data-play-state="intro"], [data-play-state="arena"]) .settings-toggle:hover { color: var(--cream); }
+body:is([data-play-state="intro"], [data-play-state="arena"]) .settings-toggle:focus-visible { outline-color: var(--sun); }
 body:is([data-play-state="intro"], [data-play-state="arena"]) .streak {
   color: #614413;
   border-color: var(--arcade-ink);
@@ -133,24 +134,18 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   justify-content: space-between;
   gap: 3px 10px;
 }
-.start-option label:not(.select-box) { color: var(--cream); font: 1.33rem/1.1 var(--hand); }
+.start-option label { color: var(--cream); font: 1.33rem/1.1 var(--hand); }
 .start-region-heading span { color: #d9ecff; font-size: .84rem; }
-.start-round .select-box {
+.start-round .picker-trigger {
   min-height: 46px;
   color: var(--arcade-ink);
   border: 2px solid #19283e;
   border-radius: 11px 8px 10px 7px;
   background: var(--cream) var(--grain);
   box-shadow: 2px 3px #152745;
-}
-.start-round .select-box select {
-  min-height: 44px;
-  color: inherit;
   font: 1.3rem/1 var(--hand);
-  min-width: 0;
-  text-overflow: ellipsis;
 }
-.start-round .select-box select:invalid { color: #435476; }
+.start-round .picker-trigger[value=""] { color: #435476; }
 .intro-instructions {
   display: grid;
   gap: 8px;
@@ -268,20 +263,18 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
 }
 .arcade-hud > * { pointer-events: auto; }
 .play-controls { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.arcade-hud .select-box {
-  width: auto;
-  min-height: 37px;
+.arcade-hud .picker-trigger {
+  min-width: 0;
+  min-height: 40px;
   background: var(--cream) var(--grain);
   color: var(--arcade-ink);
   border: 2px solid #172943;
   border-radius: 8px 5px 8px 6px;
   box-shadow: 2px 2px #14243d;
-}
-.arcade-hud .select-box select {
-  min-width: 115px;
-  color: inherit;
   font: 1.1rem/1 var(--hand);
 }
+.start-round .picker-trigger:hover, .arcade-hud .picker-trigger:hover { background-color: #ffdf9c; }
+.arcade-hud #play-mode { width: clamp(129px, 13vw, 170px); }
 .arcade-hud #play-region { width: clamp(126px, 17vw, 219px); }
 .arcade-hud .quiz-hud { color: var(--cream); }
 .arcade-hud .round-progress {
@@ -561,13 +554,11 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
 }
 @media (max-width: 485px) {
   .start-options { gap: 7px; }
-  .start-round .select-box svg:first-child { display: none; }
-  .start-round .select-box select { padding-inline: 7px 24px; font-size: 1.17rem; }
-  .arcade-hud .select-box { min-height: 35px; }
-  .arcade-hud .select-box select { min-width: 0; padding: 7px 18px 7px 7px; font-size: .99rem; }
-  .arcade-hud .select-box svg:first-child { display: none; }
-  .arcade-hud .select-box svg { width: 13px; height: 13px; }
-  .arcade-hud .select-box svg:last-child { left: auto; right: 3px; }
+  .start-round .picker-trigger > svg:first-child, .arcade-hud .picker-trigger > svg:first-child { display: none; }
+  .start-round .picker-trigger { padding-inline: 7px; font-size: 1.17rem; }
+  .arcade-hud .picker-trigger { gap: 4px; padding-inline: 6px; font-size: .99rem; }
+  .arcade-hud .picker-trigger > svg { width: 13px; height: 13px; }
+  .arcade-hud #play-mode { width: 107px; }
   .arcade-hud #play-region { width: clamp(107px, 30vw, 139px); }
   .arcade-hud .quiz-hud { gap: 3px; }
   .arcade-hud .round-progress { min-width: 35px; font-size: .93rem; }
@@ -582,7 +573,7 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   .arcade-card .flag-option { min-height: 44px; }
   .arcade-card .featured-ball { --size: clamp(88px, 24dvh, 155px); }
 }
-@media (max-width: 360px) {
+@media (max-width: 405px) {
   .arcade-hud .round-progress { display: none; }
 }
 @media (max-height: 550px) {

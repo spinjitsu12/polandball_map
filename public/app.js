@@ -1,13 +1,13 @@
 import { icon } from "./icons.js";
-import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.4.1";
-import { mountMap } from "./map.js?v=0.4.1";
-import { mountGlobe } from "./globe.js?v=0.4.1";
-import { mountLauncher } from "./launch.js?v=0.4.1";
+import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.5.0";
+import { mountMap } from "./map.js?v=0.5.0";
+import { mountGlobe } from "./globe.js?v=0.5.0";
+import { mountLauncher } from "./launch.js?v=0.5.0";
 import { playSound, unlockSound } from "./sound.js";
-import { setupSettings } from "./settings.js?v=0.4.1";
-import { chooseRegions } from "./region-dialog.js?v=0.4.1";
+import { setupSettings } from "./settings.js?v=0.5.0";
+import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.5.0";
 import { mountQuestionTimer } from "./question-timer.js";
-import { distanceToCountry } from "./distance.js?v=0.4.1";
+import { distanceToCountry } from "./distance.js?v=0.5.0";
 
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
@@ -16,8 +16,8 @@ const hitLeewayKm = 2;
 const phoneControls = matchMedia("(pointer: coarse) and (max-width: 767px), (pointer: coarse) and (max-height: 500px)");
 const state = { started: false, startRegion: "", mode: "map", review: false, region: "world", atlasRegion: "world", atlasQuery: "", atlasId: null };
 const modes = [
-  { id: "map", label: "Globe Launch" },
-  { id: "flag", label: "Flag Match" }
+  { id: "map", name: "Globe Launch", symbol: "globe", description: "Find the country on the globe." },
+  { id: "flag", name: "Flag Match", symbol: "flag", description: "Name the country that flies the flag." }
 ];
 
 let atlas;
@@ -31,6 +31,7 @@ let timerQuestion;
 let round;
 let gameFrame;
 let zoomDismiss;
+let pickerOpen = false;
 
 for (const element of document.querySelectorAll("[data-icon]")) {
   element.insertAdjacentHTML("afterbegin", icon(element.dataset.icon, 18));
@@ -46,7 +47,7 @@ const settings = setupSettings({
   },
   onOpen() { timer?.pause(); },
   onClose() {
-    if (!screen.querySelector(".shot-active")) timer?.resume();
+    if (!pickerOpen && !screen.querySelector(".shot-active")) timer?.resume();
   }
 });
 phoneControls.addEventListener("change", syncGlobeControls);
@@ -207,7 +208,7 @@ function syncQuestionTimer(timed) {
     timer = mountQuestionTimer({
       host,
       remaining: question.remaining,
-      paused: settings.isOpen() || Boolean(screen.querySelector(".shot-active")),
+      paused: pickerOpen || settings.isOpen() || Boolean(screen.querySelector(".shot-active")),
       onExpire() {
         if (currentQuestion() === question) answer(null, { timedOut: true });
       }
@@ -241,60 +242,71 @@ function regionOptionValue(region) {
   return Array.isArray(region) ? "selected-regions" : region;
 }
 
-function regionOptions(selected, placeholder) {
-  const selectedValue = regionOptionValue(selected);
-  const option = (value, label) => `<option value="${escape(value)}" ${value === selectedValue ? "selected" : ""}>${escape(label)}</option>`;
-  const prompt = placeholder
-    ? `<option value="" disabled ${selected ? "" : "selected"}>${escape(placeholder)}</option>`
-    : "";
-  const groups = regionGroups.map(({ label, options }) =>
-    `<optgroup label="${escape(label)}">${options.map(({ id, name }) => option(id, name)).join("")}</optgroup>`
-  ).join("");
-  const combined = Array.isArray(selected) ? option("selected-regions", regionName(selected)) : "";
-  return prompt + option("world", "Whole world") + groups + combined + option("choose-regions", "Choose multiple regions…");
+function pickerButton(id, label, value, display, symbol) {
+  return `<button class="picker-trigger" type="button" id="${id}" value="${escape(value)}"
+    data-picker-label="${escape(label)}" aria-label="${escape(`${label}, ${display}`)}" aria-haspopup="dialog">
+    ${icon(symbol, 17)}<span class="picker-value">${escape(display)}</span>${icon("chevron", 16)}
+  </button>`;
 }
 
-function regionPicker(id, selected, label, { placeholder } = {}) {
-  return `<label class="select-box" for="${id}">${icon("globe", 17)}
-    <select id="${id}" aria-label="${escape(label)}" ${placeholder ? "required" : ""}>${regionOptions(selected, placeholder)}</select>
-    ${icon("chevron", 16)}
-  </label>`;
+function updatePicker(button, value, display) {
+  button.value = value;
+  button.querySelector(".picker-value").textContent = display;
+  button.setAttribute("aria-label", `${button.dataset.pickerLabel}, ${display}`);
 }
 
-function connectRegionPicker(select, selected, onSelect, placeholder) {
-  function apply(region) {
-    if (Array.isArray(region) || Array.isArray(selected)) select.innerHTML = regionOptions(region, placeholder);
-    selected = region;
-    onSelect(region);
-  }
-
-  select.addEventListener("change", () => {
-    if (select.value !== "choose-regions") {
-      if (select.value !== "selected-regions") apply(select.value);
-      return;
+function openPicker(button, choose, options, onSelect) {
+  pickerOpen = true;
+  timer?.pause();
+  choose({
+    ...options,
+    opener: button,
+    onClose(value) {
+      pickerOpen = false;
+      if (value !== null && button.isConnected) onSelect(value);
+      if (!settings.isOpen() && !screen.querySelector(".shot-active")) timer?.resume();
     }
-    select.value = regionOptionValue(selected);
-    timer?.pause();
-    chooseRegions({
+  });
+}
+
+function regionPicker(id, selected, label) {
+  return pickerButton(id, label, regionOptionValue(selected), selected ? regionName(selected) : "Choose a region…", "globe");
+}
+
+function connectRegionPicker(button, selected, onSelect) {
+  button.addEventListener("click", () => {
+    openPicker(button, chooseRegions, {
       groups: regionGroups,
-      selected: Array.isArray(selected) ? selected : [selected],
-      countCountries: ids => regionBank(ids).length,
-      onClose(ids) {
-        if (!select.isConnected) return;
-        if (ids) apply(ids);
-        if (!screen.querySelector(".shot-active")) timer?.resume();
-      }
+      selected,
+      countCountries: ids => regionBank(ids).length
+    }, region => {
+      const sameMix = Array.isArray(region) && Array.isArray(selected)
+        && region.length === selected.length && region.every(id => selected.includes(id));
+      if (region === selected || sameMix) return;
+      selected = region;
+      updatePicker(button, regionOptionValue(region), regionName(region));
+      onSelect(region);
     });
   });
 }
 
 function modePicker(id) {
-  return `<label class="select-box" for="${id}">${icon("play", 17)}
-    <select id="${id}" aria-label="Game mode">
-      ${modes.map(mode => `<option value="${mode.id}" ${mode.id === state.mode ? "selected" : ""}>${mode.label}</option>`).join("")}
-    </select>
-    ${icon("chevron", 16)}
-  </label>`;
+  const mode = currentMode();
+  return pickerButton(id, "Game mode", mode.id, mode.name, "play");
+}
+
+function connectModePicker(button, onSelect) {
+  button.addEventListener("click", () => {
+    openPicker(button, chooseOption, {
+      title: "Choose a game mode",
+      groups: [{ options: modes }],
+      selected: button.value
+    }, id => {
+      if (id === button.value) return;
+      updatePicker(button, id, modes.find(mode => mode.id === id).name);
+      onSelect?.(id);
+    });
+  });
 }
 
 function renderIntro() {
@@ -325,7 +337,7 @@ function renderIntro() {
               <label for="start-region">Region</label>
               <span id="start-region-count" aria-live="polite"></span>
             </div>
-            ${regionPicker("start-region", state.startRegion, "Choose a region to learn", { placeholder: "Choose a region…" })}
+            ${regionPicker("start-region", state.startRegion, "Region")}
           </div>
         </div>
         ${showGuide ? `<ol class="intro-instructions">
@@ -341,7 +353,7 @@ function renderIntro() {
   map = mountGlobe(screen.querySelector(".title-world"), atlas, { initial: [-26, 13, .9], enabled: false });
   const form = screen.querySelector("#start-round");
   const mode = form.querySelector("#start-mode");
-  const select = form.querySelector("#start-region");
+  const region = form.querySelector("#start-region");
   const button = form.querySelector("#start-game");
   const regionCount = form.querySelector("#start-region-count");
   function updateChoice() {
@@ -349,10 +361,11 @@ function renderIntro() {
     const count = state.startRegion ? regionBank(state.startRegion).length : 0;
     regionCount.textContent = count ? `${count} ${count === 1 ? "country" : "countries"}` : "";
   }
-  connectRegionPicker(select, state.startRegion, region => {
-    state.startRegion = region;
+  connectModePicker(mode);
+  connectRegionPicker(region, state.startRegion, selected => {
+    state.startRegion = selected;
     updateChoice();
-  }, "Choose a region…");
+  });
   updateChoice();
   form.addEventListener("submit", event => {
     event.preventDefault();
@@ -379,7 +392,7 @@ function playControls() {
 function renderPlay() {
   const mode = currentMode();
   const question = currentQuestion();
-  screen.innerHTML = `<section class="arcade-game ${question?.kind === "map" ? "arcade-map" : "arcade-card"}" aria-label="${mode.label}${state.review ? " review" : ""}">
+  screen.innerHTML = `<section class="arcade-game ${question?.kind === "map" ? "arcade-map" : "arcade-card"}" aria-label="${mode.name}${state.review ? " review" : ""}">
       <header class="arcade-hud">
         ${playControls()}
         ${round.questions.length ? `<div class="quiz-hud">
@@ -390,8 +403,8 @@ function renderPlay() {
       </header>
       ${question ? questionMarkup(question) : roundMarkup()}
   </section>`;
-  screen.querySelector("#play-mode").addEventListener("change", event => {
-    state.mode = event.target.value;
+  connectModePicker(screen.querySelector("#play-mode"), id => {
+    state.mode = id;
     state.review = false;
     startRound();
     screen.querySelector("#play-mode").focus({ preventScroll: true });
@@ -518,7 +531,7 @@ function mountPlayMap(question) {
   }
 
   const notice = screen.querySelector("#launch-status");
-  const actions = [...screen.querySelectorAll("#skip, #hint")];
+  const actions = [...screen.querySelectorAll("#skip, #hint, #play-mode, #play-region")];
   launcher = mountLauncher({
     arena,
     tray: screen.querySelector("#launch-ball"),
@@ -608,7 +621,7 @@ function feedback(question) {
 function roundMarkup() {
   const played = round.questions.length;
   const emptyTitle = state.region === "world" ? "Your review list is clear" : `No misses in ${regionName(state.region)}`;
-  const restartLabel = state.review ? `Back to ${currentMode().label}` : "Play another round";
+  const restartLabel = state.review ? `Back to ${currentMode().name}` : "Play another round";
   return `<div class="empty-panel">
     <span class="round-trophy">${icon(played ? "award" : "book", 39)}</span>
     <h3 id="question-title" tabindex="-1">${played ? "Round complete!" : escape(emptyTitle)}</h3>
