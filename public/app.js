@@ -1,17 +1,18 @@
 import { icon } from "./icons.js";
-import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.3.0";
-import { mountMap } from "./map.js?v=0.3.0";
-import { mountGlobe } from "./globe.js?v=0.3.0";
-import { mountLauncher } from "./launch.js?v=0.3.0";
+import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.4.0";
+import { mountMap } from "./map.js?v=0.4.0";
+import { mountGlobe } from "./globe.js?v=0.4.0";
+import { mountLauncher } from "./launch.js?v=0.4.0";
 import { playSound, unlockSound } from "./sound.js";
-import { setupSettings } from "./settings.js?v=0.3.0";
-import { chooseRegions } from "./region-dialog.js?v=0.3.0";
+import { setupSettings } from "./settings.js?v=0.4.0";
+import { chooseRegions } from "./region-dialog.js?v=0.4.0";
 import { mountQuestionTimer } from "./question-timer.js";
-import { distanceToCountry } from "./distance.js?v=0.3.0";
+import { distanceToCountry } from "./distance.js?v=0.4.0";
 
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
 const numbers = new Intl.NumberFormat();
+const hitLeewayKm = 2;
 const phoneControls = matchMedia("(pointer: coarse) and (max-width: 767px), (pointer: coarse) and (max-height: 500px)");
 const state = { started: false, startRegion: "", mode: "map", review: false, region: "world", atlasRegion: "world", atlasQuery: "", atlasId: null };
 const modes = [
@@ -159,10 +160,8 @@ function answer(id, { shot = false, timedOut = false, miss = null, impact = null
     if (shot) round.found.set(id, impact);
   }
   recordAnswer(progress, question, correct, { assisted });
-  if (!state.review && round.index + 1 < round.questions.length) {
-    const retry = practiceFollowup(question, correct, { assisted });
-    if (retry) round.questions.splice(Math.min(round.index + 3, round.questions.length), 0, retry);
-  }
+  const retry = practiceFollowup(question, correct, { assisted });
+  if (retry) round.questions.push(retry);
   if ((question.kind === "flag" && id) || timedOut) playSound(correct ? "correct" : "wrong");
   render();
   screen.querySelector("#next-question")?.focus({ preventScroll: true });
@@ -542,26 +541,31 @@ function mountPlayMap(question) {
         });
         return { playable: false };
       }
-      const id = map.hitTest(x, y);
+      const picked = map.hitTest(x, y);
+      const inside = picked === country.id || map.containsPoint(country.id, point);
+      const distance = inside ? null : distanceToCountry(country, point);
+      const correct = inside || Boolean(distance && distance.km <= hitLeewayKm);
       map.setLocked(true);
       arena.classList.add("shot-active");
       for (const button of actions) button.disabled = true;
-      const correct = id === question.id;
-      const palette = correct ? map.flagPaintColors?.(question.id) : undefined;
-      return { playable: true, correct, id, point, palette };
+      return {
+        playable: true,
+        correct,
+        id: correct ? country.id : picked,
+        impact: correct ? distance?.destination ?? point : null,
+        miss: correct ? null : distance,
+        palette: correct ? map.flagPaintColors(country.id) : undefined
+      };
     },
     onLaunch() { playSound("launch"); },
-    onImpact(result, point) {
+    onImpact(result) {
       playSound(result.correct ? "hit" : "miss");
       if (result.correct) {
         const duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 285;
-        map.showFlag(question.id, point, duration);
+        map.showFlag(country.id, result.impact, duration);
       }
     },
-    onFinish(result) {
-      const miss = result.correct ? null : distanceToCountry(country, result.point);
-      answer(result.id, { shot: true, miss, impact: result.correct ? result.point : null });
-    },
+    onFinish(result) { answer(result.id, { shot: true, miss: result.miss, impact: result.impact }); },
     onArmChange(armed) {
       arena.classList.toggle("is-armed", armed);
       notice.textContent = armed ? "Tap the globe" : "Pull to aim\nTap to arm";

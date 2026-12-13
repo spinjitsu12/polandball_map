@@ -1,6 +1,5 @@
 const storageKey = "worldball-browser-v1";
 const kinds = ["map", "flag"];
-const roundSize = 10;
 const day = 24 * 60 * 60 * 1000;
 const relearnDelay = 10 * 60 * 1000;
 const reviewDays = [1, 3, 7, 14, 30, 60];
@@ -81,7 +80,7 @@ export function shuffle(items) {
 }
 
 export function createRound(countries, mode, progress, { intro = false, now = Date.now(), reviewKind = "map" } = {}) {
-  if (mode === "review") return shuffle(reviewBank(countries, progress, { kind: reviewKind })).slice(0, roundSize);
+  if (mode === "review") return shuffle(reviewBank(countries, progress, { kind: reviewKind }));
   if (!kinds.includes(mode)) return [];
 
   const ids = [...new Set(countries.map(country => country.id))];
@@ -98,7 +97,7 @@ export function createRound(countries, mode, progress, { intro = false, now = Da
     const brazil = ordered.findIndex(country => country.id === "BR" && country.priority === 1);
     if (brazil > 0) ordered.unshift(ordered.splice(brazil, 1)[0]);
   }
-  return ordered.slice(0, roundSize).map(({ id }) => ({ id, kind: mode }));
+  return ordered.map(({ id }) => ({ id, kind: mode }));
 }
 
 // These designs can look identical at the size and proportions used in the quiz.
