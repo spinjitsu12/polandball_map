@@ -31,7 +31,8 @@ export function mountQuestionTimer({
 
   let stored = Math.min(duration, Math.max(0, remaining));
   let deadline = paused ? null : performance.now() + stored;
-  let frame = null;
+  let tickTimer;
+  let barAnimation;
   let secondsShown = null;
   let warned = false;
   let expired = false;
@@ -42,9 +43,18 @@ export function mountQuestionTimer({
     return deadline === null ? stored : Math.min(duration, Math.max(0, deadline - now));
   }
 
-  function draw(left, running) {
+  function drawBar(left, running) {
+    barAnimation?.cancel();
+    barAnimation = undefined;
     fill.style.transform = `scaleX(${duration > 0 ? left / duration : 0})`;
-    const seconds = Math.ceil(Math.round(left * 1000) / 1_000_000);
+    if (running && left > 0) {
+      barAnimation = fill.animate([{ transform: fill.style.transform }, { transform: "scaleX(0)" }],
+        { duration: left, fill: "forwards" });
+    }
+  }
+
+  function drawLabel(left, running) {
+    const seconds = Math.ceil(left / 1000);
     if (!warned && running && seconds > 0 && seconds <= 5) {
       warned = true;
       announcement.textContent = `${seconds} ${seconds === 1 ? "second" : "seconds"} remaining.`;
@@ -57,55 +67,45 @@ export function mountQuestionTimer({
     onChange?.(left, seconds);
   }
 
-  function stopFrame() {
-    if (frame === null) return;
-    cancelAnimationFrame(frame);
-    frame = null;
-  }
-
-  function schedule() {
-    if (!destroyed && !expired && deadline !== null && !document.hidden && frame === null) {
-      frame = requestAnimationFrame(tick);
-    }
-  }
-
-  function tick(now) {
-    frame = null;
+  function tick() {
     if (destroyed || deadline === null || document.hidden) return;
     const activeDeadline = deadline;
-    const left = timeLeft(now);
-    draw(left, true);
+    const left = timeLeft();
+    drawLabel(left, true);
     if (destroyed || deadline !== activeDeadline) return;
     if (left <= 0) {
       stored = 0;
       deadline = null;
       expired = true;
+      drawBar(0, false);
       host.dataset.paused = "true";
       onExpire?.();
     } else {
-      schedule();
+      const nextSecond = (Math.ceil(left / 1000) - 1) * 1000;
+      tickTimer = setTimeout(tick, Math.ceil(left - nextSecond));
     }
   }
 
   function handleVisibility() {
-    stopFrame();
-    if (!document.hidden && deadline !== null && !destroyed) {
-      tick(performance.now());
-    }
+    clearTimeout(tickTimer);
+    const running = !document.hidden && deadline !== null;
+    drawBar(timeLeft(), running);
+    if (running) tickTimer = setTimeout(tick, 0);
   }
 
   document.addEventListener("visibilitychange", handleVisibility);
-  draw(stored, !paused && !document.hidden);
-  schedule();
+  drawLabel(stored, !paused && !document.hidden);
+  handleVisibility();
 
   return {
     pause() {
       stored = timeLeft();
       deadline = null;
-      stopFrame();
+      clearTimeout(tickTimer);
       if (!destroyed) {
         host.dataset.paused = "true";
-        draw(stored, false);
+        drawBar(stored, false);
+        drawLabel(stored, false);
       }
       return stored;
     },
@@ -113,7 +113,7 @@ export function mountQuestionTimer({
       if (destroyed || expired || deadline !== null) return;
       deadline = performance.now() + stored;
       host.dataset.paused = "false";
-      schedule();
+      handleVisibility();
     },
     timeLeft: () => timeLeft(),
     destroy() {
@@ -121,7 +121,8 @@ export function mountQuestionTimer({
       stored = timeLeft();
       deadline = null;
       destroyed = true;
-      stopFrame();
+      clearTimeout(tickTimer);
+      barAnimation?.cancel();
       document.removeEventListener("visibilitychange", handleVisibility);
     }
   };

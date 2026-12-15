@@ -67,8 +67,9 @@ function drawBall(sprite, x, y, width = 1, height = width, rotation = 0, axis = 
 /**
  * Points use client coordinates. resolveTarget returns { playable, correct } and
  * may attach game data that is preserved for onImpact and onFinish.
+ * onAim receives the current playable preview point or null when it clears.
  */
-export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, impactOutline, onPull, onLaunch, onImpact, onFinish, onArmChange, onNotice }) {
+export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, impactOutline, onPull, onAim, onLaunch, onImpact, onFinish, onArmChange, onNotice }) {
   const field = arena.querySelector(".map-stage");
   const art = tray.querySelector("[data-launch-art], .countryball") ?? tray.firstElementChild;
   const fork = arena.querySelector(".launch-fork");
@@ -130,6 +131,8 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
   let shot;
   let sprite;
   let artVisibility = "";
+  let aimX = null;
+  let aimY;
   const aimCurve = {};
   const sample = {};
   const held = {};
@@ -240,6 +243,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
   }
 
   function pullDestination(pointer) {
+    pointer.limbLimited = false;
     if (pointer.type !== "mouse") {
       touchDestination(pointer);
       return;
@@ -270,6 +274,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     if (!canAim || canAim(x, y)) return;
 
     // The globe is a disc clipped by the map viewport. Stay on its visible edge instead of overshooting it.
+    pointer.limbLimited = true;
     const centerX = (left + right) / 2;
     const centerY = (top + bottom) / 2;
     if (!canAim(centerX, centerY)) return;
@@ -324,8 +329,21 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
       && pointer.y >= bounds.top && pointer.y < bounds.bottom;
   }
 
-  function hideAim() {
+  function reportAim(x, y) {
+    if (!onAim || (x === aimX && y === aimY)) return;
+    aimX = x;
+    aimY = y;
+    if (x === null) onAim(null);
+    else onAim(x, y);
+  }
+
+  function hideGuide() {
     guide.setAttribute("display", "none");
+    reportAim(null);
+  }
+
+  function hideAim() {
+    hideGuide();
     elastic.setAttribute("display", "none");
     clearSprite();
   }
@@ -341,7 +359,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
       ball.style.opacity = ".6";
       drawBall(ball, x, y, held.width, held.height, held.angle);
       drawBand(x, y + 3);
-      guide.setAttribute("display", "none");
+      hideGuide();
       return;
     }
     if (cancelDrop) delete cancelDrop.dataset.hovered;
@@ -369,6 +387,8 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     } else aimPoint.setAttribute("display", "none");
     guide.setAttribute("opacity", ready ? "1" : ".48");
     guide.removeAttribute("display");
+    if (ready) reportAim(path.x, path.y);
+    else reportAim(null);
   }
 
   function drawStreak(time) {
@@ -577,8 +597,8 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
   function resetDrag(pointerId) {
     drag = null;
     showCancelDrop(false);
-    guide.setAttribute("display", "none");
     if (tray.hasPointerCapture(pointerId)) tray.releasePointerCapture(pointerId);
+    hideGuide();
   }
 
   listen(tray, "pointerdown", event => {
@@ -670,9 +690,21 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     },
     disarm() {
       setArmed(false);
+      cancelPull();
     },
     isArmed: () => armed,
     isBusy: () => Boolean(shot || drag),
+    refreshAim() {
+      if (destroyed || !drag?.moved) return;
+      if (!layoutDirty && frameId === null && !drag.limbLimited && aimX !== null && (canAim?.(aimX, aimY) ?? true)) {
+        // A camera change can change the country under a stationary reticle without moving the guide.
+        onAim?.(aimX, aimY);
+        return;
+      }
+      if (aimX !== null) aimX = undefined;
+      if (frameId !== null) cancelAnimationFrame(frameId);
+      render(performance.now());
+    },
     shoot(x, y, { direct = false } = {}) {
       if ((!direct && !armed) || destroyed || shot || drag) return false;
       if (!layout || layoutDirty) measure();

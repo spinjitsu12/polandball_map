@@ -79,25 +79,21 @@ export function shuffle(items) {
   return result;
 }
 
-export function createRound(countries, mode, progress, { intro = false, now = Date.now(), reviewKind = "map" } = {}) {
+export function createRound(countries, mode, progress, { recall = false, now = Date.now(), reviewKind = "map" } = {}) {
   if (mode === "review") return shuffle(reviewBank(countries, progress, { kind: reviewKind }));
   if (!kinds.includes(mode)) return [];
 
-  const ids = [...new Set(countries.map(country => country.id))];
-  const ordered = shuffle(ids.map(id => {
+  const ids = shuffle([...new Set(countries.map(country => country.id))]);
+  if (!recall) return ids.map(id => ({ id, kind: mode }));
+
+  return ids.map(id => {
     const stats = progress.countries[id]?.[mode];
     const dueAt = stats?.dueAt ?? 0;
     const priority = !stats ? 1 : dueAt <= now ? 0 : 2;
     return { id, priority, dueAt, missed: stats?.missed ?? false, last: stats?.last ?? 0 };
-  })).sort((a, b) =>
+  }).sort((a, b) =>
     a.priority - b.priority || a.dueAt - b.dueAt || Number(b.missed) - Number(a.missed) || a.last - b.last
-  );
-
-  if (intro && mode === "map" && ordered[0]?.priority === 1) {
-    const brazil = ordered.findIndex(country => country.id === "BR" && country.priority === 1);
-    if (brazil > 0) ordered.unshift(ordered.splice(brazil, 1)[0]);
-  }
-  return ordered.map(({ id }) => ({ id, kind: mode }));
+  ).map(({ id }) => ({ id, kind: mode }));
 }
 
 // These designs can look identical at the size and proportions used in the quiz.

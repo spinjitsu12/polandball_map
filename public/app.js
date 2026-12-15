@@ -1,21 +1,23 @@
 import { icon } from "./icons.js";
-import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.6.0";
-import { mountMap } from "./map.js?v=0.6.0";
-import { mountGlobe } from "./globe.js?v=0.6.0";
-import { mountLauncher } from "./launch.js?v=0.6.0";
-import { playSound, unlockSound } from "./sound.js?v=0.6.0";
-import { setupSettings } from "./settings.js?v=0.6.0";
-import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.6.0";
-import { mountQuestionTimer } from "./question-timer.js";
-import { distanceToCountry } from "./distance.js?v=0.6.0";
+import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.7.0";
+import { mountMap } from "./map.js?v=0.7.0";
+import { mountGlobe } from "./globe.js?v=0.7.0";
+import { mountLauncher } from "./launch.js?v=0.7.0";
+import { playSound, unlockSound } from "./sound.js?v=0.7.0";
+import { setupSettings } from "./settings.js?v=0.7.0";
+import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.7.0";
+import { mountQuestionTimer } from "./question-timer.js?v=0.7.0";
+import { distanceToCountry } from "./distance.js?v=0.7.0";
 
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
 const numbers = new Intl.NumberFormat();
 const hitLeewayKm = 2;
+const openWaterLeewayKm = 10;
+const correctAnswerDelay = 650;
 const launchInstruction = "Pull back to aim\nRelease to launch";
 const desktopLaunch = matchMedia("(hover: hover) and (pointer: fine)");
-const state = { started: false, startRegion: "", mode: "map", review: false, region: "world", atlasRegion: "world", atlasQuery: "", atlasId: null };
+const state = { started: false, startRegion: "", mode: "map", review: false, recall: false, region: "world", atlasRegion: "world", atlasQuery: "", atlasId: null };
 const modes = [
   { id: "map", name: "Globe Launch", symbol: "globe", description: "Find the country on the globe." },
   { id: "flag", name: "Flag Match", symbol: "flag", description: "Name the country that flies the flag." }
@@ -32,6 +34,7 @@ let timerQuestion;
 let round;
 let gameFrame;
 let zoomDismiss;
+let advanceTimer;
 let pickerOpen = false;
 
 for (const element of document.querySelectorAll("[data-icon]")) {
@@ -46,14 +49,20 @@ const settings = setupSettings({
     const distance = screen.querySelector("[data-distance-km]");
     if (distance) distance.textContent = formatDistance(Number(distance.dataset.distanceKm), updated.unit);
   },
-  onOpen() { timer?.pause(); },
+  onOpen() {
+    launcher?.disarm();
+    timer?.pause();
+    clearTimeout(advanceTimer);
+  },
   onClose() {
     if (!pickerOpen && !screen.querySelector(".shot-active")) timer?.resume();
+    scheduleAutoAdvance();
   }
 });
 for (const event of ["pointerdown", "pointerup", "click", "keydown"]) {
   document.addEventListener(event, unlockSound, { capture: true, passive: true });
 }
+document.addEventListener("visibilitychange", scheduleAutoAdvance);
 
 const symbols = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escape = value => String(value).replace(/[&<>"']/g, char => symbols[char]);
@@ -123,9 +132,10 @@ try {
   screen.querySelector("#retry").addEventListener("click", () => location.reload());
 }
 
-function startRound({ intro = false } = {}) {
+function startRound() {
   const mode = state.review ? "review" : state.mode;
-  const questions = createRound(regionBank(state.region), mode, progress, { intro, reviewKind: state.mode });
+  const questions = createRound(regionBank(state.region), mode, progress, { recall: state.recall, reviewKind: state.mode });
+  state.recall = false;
   round = { questions, index: 0, correct: 0, found: new Set() };
   prepareQuestion();
   render();
@@ -141,12 +151,23 @@ function prepareQuestion() {
   }
 }
 
-function nextQuestion() {
+function nextQuestion(question) {
+  if (currentQuestion() !== question || !question?.result) return;
   round.index++;
   prepareQuestion();
   if (!currentQuestion()) playSound("complete");
   render();
   screen.querySelector("#question-title")?.focus({ preventScroll: true });
+}
+
+function scheduleAutoAdvance() {
+  clearTimeout(advanceTimer);
+  if (currentPage() !== "play" || document.hidden || pickerOpen || settings.isOpen()) return;
+  const question = currentQuestion();
+  if (!question?.result?.correct) return;
+  advanceTimer = setTimeout(() => {
+    if (currentPage() === "play" && !document.hidden) nextQuestion(question);
+  }, correctAnswerDelay);
 }
 
 function answer(id, { shot = false, timedOut = false, miss = null } = {}) {
@@ -217,6 +238,7 @@ function syncQuestionTimer(timed) {
 }
 
 function render() {
+  clearTimeout(advanceTimer);
   clearTimeout(zoomDismiss);
   stopQuestionTimer();
   launcher?.destroy();
@@ -257,7 +279,9 @@ function updatePicker(button, value, display) {
 
 function openPicker(button, choose, options, onSelect) {
   pickerOpen = true;
+  launcher?.disarm();
   timer?.pause();
+  clearTimeout(advanceTimer);
   choose({
     ...options,
     opener: button,
@@ -265,6 +289,7 @@ function openPicker(button, choose, options, onSelect) {
       pickerOpen = false;
       if (value !== null && button.isConnected) onSelect(value);
       if (!settings.isOpen() && !screen.querySelector(".shot-active")) timer?.resume();
+      scheduleAutoAdvance();
     }
   });
 }
@@ -377,7 +402,7 @@ function renderIntro() {
     state.started = true;
     saveProgress(progress);
     if (currentPage() === "home") history.replaceState(history.state, "", "#play");
-    startRound({ intro: progress.answers === 0 });
+    startRound();
     screen.querySelector("#question-title")?.focus({ preventScroll: true });
   });
 }
@@ -416,7 +441,7 @@ function renderPlay() {
   });
   screen.querySelector("#skip")?.addEventListener("click", () => answer(null));
   screen.querySelector("#hint")?.addEventListener("click", showHint);
-  screen.querySelector("#next-question")?.addEventListener("click", nextQuestion);
+  screen.querySelector("#next-question")?.addEventListener("click", () => nextQuestion(question));
   screen.querySelector("#restart")?.addEventListener("click", () => {
     state.review = false;
     startRound();
@@ -425,6 +450,7 @@ function renderPlay() {
   if (!question) return;
   if (question.kind === "map") mountPlayMap(question);
   syncQuestionTimer(settings.current().timed);
+  scheduleAutoAdvance();
   for (const option of screen.querySelectorAll("[data-option]")) {
     option.addEventListener("click", () => answer(option.dataset.option));
   }
@@ -547,9 +573,12 @@ function mountPlayMap(question) {
   map = mountGlobe(stage, atlas, {
     initial: gameFrame,
     desktop: arena.dataset.desktop === "true",
-    onFrame: frame => { gameFrame = frame; },
+    onFrame(frame) {
+      gameFrame = frame;
+      launcher?.refreshAim();
+    },
     onInteraction() {
-      stage.dataset.showZoom = "true";
+      if (!stage.dataset.showZoom) stage.dataset.showZoom = "true";
       clearTimeout(zoomDismiss);
       zoomDismiss = setTimeout(() => { delete stage.dataset.showZoom; }, 2100);
     },
@@ -579,9 +608,14 @@ function mountPlayMap(question) {
     arena,
     tray: screen.querySelector("#launch-ball"),
     overlay: screen.querySelector(".launch-overlay"),
-    canAim: (x, y) => Boolean(map.coordinatesAt(x, y)),
+    canAim: (x, y) => map.canAim(x, y),
     impactOutline: id => map.countryOutline(id),
+    onAim(x, y) {
+      if (x === null) map.setAimHighlight(null);
+      else map.setAimHighlight(map.hitTest(x, y), x, y);
+    },
     resolveTarget({ x, y }) {
+      if (pickerOpen || settings.isOpen()) return { playable: false };
       const bounds = stage.getBoundingClientRect();
       if (x < bounds.left || x >= bounds.right || y < bounds.top || y >= bounds.bottom) return { playable: false };
       const point = map.coordinatesAt(x, y);
@@ -595,7 +629,8 @@ function mountPlayMap(question) {
       const picked = map.hitTest(x, y);
       const inside = picked === country.id || map.containsPoint(country.id, point);
       const distance = inside ? null : distanceToCountry(country, point);
-      const correct = inside || Boolean(distance && distance.km <= hitLeewayKm);
+      const correct = inside || distance?.km <= hitLeewayKm
+        || (distance?.km <= openWaterLeewayKm && !picked && !map.isContextLand(point));
       map.setLocked(true);
       arena.classList.add("shot-active");
       for (const button of actions) button.disabled = true;
@@ -789,6 +824,7 @@ function renderProgress() {
     button.addEventListener("click", () => {
       state.mode = button.dataset.reviewKind;
       state.review = true;
+      state.recall = false;
       state.region = "world";
       location.hash = "play";
       if (state.started) startRound();
@@ -796,6 +832,7 @@ function renderProgress() {
   }
   screen.querySelector("#practice-now").addEventListener("click", () => {
     state.review = false;
+    state.recall = true;
     location.hash = "play";
     if (state.started) startRound();
   });
