@@ -1,6 +1,7 @@
 import "./vendor/d3-array.min.js";
 import "./vendor/d3-geo.min.js";
-import { projectAtlas, unprojectAtlas } from "./distance.js?v=0.7.0";
+import { projectAtlas, unprojectAtlas } from "./distance.js?v=0.7.1";
+import { listenToTrackpad } from "./trackpad.js?v=0.7.1";
 
 const d3 = globalThis.d3;
 const sphere = { type: "Sphere" };
@@ -51,8 +52,9 @@ const minZoom = .78;
 const maxZoom = 12;
 const zoomDuration = 205;
 const zoomStep = 1.25;
-const aimDwellDelay = 1300;
-const aimZoomDuration = 1950;
+const aimDwellDelay = 400;
+const aimZoomDuration = 1250;
+const aimReturnDuration = 280;
 const aimZoomFactor = 1.9;
 const turnSettleDelay = 105;
 const paintReuseThreshold = 80;
@@ -290,6 +292,7 @@ export function mountGlobe(host, atlas, {
   let route;
   let aimedCountry = null;
   let aimDwell;
+  let aimView;
   let locked = false;
   let changed = true;
   let moved = false;
@@ -703,6 +706,7 @@ export function mountGlobe(host, atlas, {
 
   function turn(dx, dy) {
     stopAimZoom();
+    aimView = undefined;
     const multiplier = 71 / Math.max(1, size.radius * camera[2]);
     camera[0] = longitude(camera[0] - dx * multiplier);
     camera[1] = clamp(camera[1] + dy * multiplier, -87, 87);
@@ -748,9 +752,12 @@ export function mountGlobe(host, atlas, {
   function startAimZoom() {
     aimDwell.timeout = undefined;
     if (locked || destroyed || media.matches || motion || pointers.size || camera[2] >= maxZoom) return;
+    aimView ??= [...camera];
+    const toZoom = Math.min(maxZoom, aimView[2] * aimZoomFactor);
+    if (toZoom <= camera[2]) return;
     aimDwell.started = performance.now();
     aimDwell.fromZoom = camera[2];
-    aimDwell.toZoom = Math.min(maxZoom, camera[2] * aimZoomFactor);
+    aimDwell.toZoom = toZoom;
     schedule();
   }
 
@@ -789,6 +796,7 @@ export function mountGlobe(host, atlas, {
 
   function animateZoom(factor) {
     stopAimZoom();
+    aimView = undefined;
     const pending = motion?.type === "zoom" ? motion.target[2] : camera[2];
     const scale = clamp(pending * factor, minZoom, maxZoom);
     if (scale === pending) return;
@@ -824,13 +832,14 @@ export function mountGlobe(host, atlas, {
     onInteraction?.();
   }
 
-  function flyTo(target) {
+  function flyTo(target, duration = 360) {
     stopAimZoom();
+    aimView = undefined;
     if (media.matches) {
       motion = null;
       camera = [...target];
       changed = true;
-    } else motion = { type: "flight", arc: d3.geoInterpolate(camera, target), start: performance.now(), duration: 360, fromZoom: camera[2], target };
+    } else motion = { type: "flight", arc: d3.geoInterpolate(camera, target), start: performance.now(), duration, fromZoom: camera[2], target };
     schedule();
   }
 
@@ -841,6 +850,7 @@ export function mountGlobe(host, atlas, {
   listen(canvas, "pointerdown", event => {
     if (locked || event.button !== 0 || pointers.size === 2) return;
     stopAimZoom();
+    aimView = undefined;
     motion = null;
     if (!pointers.size) moved = false;
     else moved = true;
@@ -869,16 +879,32 @@ export function mountGlobe(host, atlas, {
   listen(canvas, "pointerup", release);
   listen(canvas, "pointercancel", release);
   listen(canvas, "lostpointercapture", release);
-  listen(canvas, "wheel", event => {
-    event.preventDefault();
-    if (locked || pointers.size || event.ctrlKey || !(event.deltaX || event.deltaY)) return;
-    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? size.height : 1;
-    settleTurn();
-    motion = null;
-    turn(-event.deltaX * unit, -event.deltaY * unit);
-    onInteraction?.();
-    schedule();
-  }, { passive: false });
+  listenToTrackpad(canvas, {
+    signal: events.signal,
+    canMove: () => !locked && !pointers.size,
+    pan(dx, dy) {
+      settleTurn();
+      motion = null;
+      turn(-dx, -dy);
+      onInteraction?.();
+      schedule();
+    },
+    zoom(factor, x, y) {
+      const scale = clamp(camera[2] * factor, minZoom, maxZoom);
+      if (scale === camera[2]) return;
+      const anchor = geographicAt(x, y);
+      stopAimZoom();
+      aimView = undefined;
+      settleTurn();
+      motion = null;
+      if (!anchor || !placeGeographic(anchor, localPoint(x, y), scale)) {
+        camera[2] = scale;
+        changed = true;
+      }
+      onInteraction?.();
+      schedule();
+    }
+  });
 
   listen(host, "keydown", event => {
     if (event.target !== host || locked) return;
@@ -958,6 +984,11 @@ export function mountGlobe(host, atlas, {
       return Boolean(country?.path && d3.geoContains(country.geometry[0], unprojectAtlas(atlasPoint)));
     },
     flagPaintColors,
+    getAimView: () => aimView,
+    restoreAimView(view = aimView) {
+      aimView = undefined;
+      if (view?.some((value, index) => value !== camera[index])) flyTo(view, aimReturnDuration);
+    },
     setAimHighlight(countryId, x, y) {
       const country = enabled && !locked ? model.countries.get(countryId) ?? null : null;
       if (country !== aimedCountry) {
@@ -1012,20 +1043,21 @@ export function mountGlobe(host, atlas, {
       animationUntil = Math.max(animationUntil, paint.start + paint.duration);
       schedule();
     },
-    showMiss(miss) {
+    showMiss(miss, viewBeforeAim) {
       if (!miss?.origin || !miss.destination) return;
       const origin = unprojectAtlas(miss.origin);
       const destination = unprojectAtlas(miss.destination);
       const coordinates = miss.route?.length ? miss.route : [origin, destination];
       route = { origin, destination, line: { type: "LineString", coordinates } };
       const distance = d3.geoDistance(origin, destination);
-      if (visible(origin) && visible(destination) &&
-          Math.max(d3.geoDistance(camera, origin), d3.geoDistance(camera, destination)) < .68 / camera[2]) {
-        flyTo([camera[0], camera[1], Math.max(.78, camera[2] * .85)]);
+      const reference = viewBeforeAim ?? camera;
+      const [lon, lat, zoom] = reference;
+      if (Math.max(d3.geoDistance(reference, origin), d3.geoDistance(reference, destination)) < .68 / zoom) {
+        flyTo(viewBeforeAim ?? [lon, lat, Math.max(minZoom, zoom * .85)]);
         return;
       }
       const midpoint = d3.geoInterpolate(origin, destination)(.5);
-      const fit = clamp(.78 / Math.sin(Math.max(.13, distance / 2 + .09)), .78, Math.min(2.6, Math.max(.78, camera[2] * .85)));
+      const fit = clamp(.78 / Math.sin(Math.max(.13, distance / 2 + .09)), minZoom, Math.min(2.6, Math.max(minZoom, zoom * .85)));
       flyTo([...midpoint, fit]);
     }
   };

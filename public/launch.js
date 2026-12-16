@@ -2,7 +2,7 @@ const svgNamespace = "http://www.w3.org/2000/svg";
 const pullThreshold = 7;
 const maximumPull = 112;
 const mouseMaximumPull = 285;
-const splatDuration = 300;
+const splatDuration = 200;
 const reboundDuration = 385;
 const inkShape = "M-3-14Q1-22 5-14Q7-8 14-11Q23-13 17-5Q11-1 18 4Q26 12 16 11Q9 9 7 16Q4 24-2 16Q-6 8-12 13Q-21 19-19 9Q-17 4-22 2Q-30-3-19-6Q-11-6-13-13Q-17-21-7-17Z";
 const drops = [
@@ -69,7 +69,7 @@ function drawBall(sprite, x, y, width = 1, height = width, rotation = 0, axis = 
  * may attach game data that is preserved for onImpact and onFinish.
  * onAim receives the current playable preview point or null when it clears.
  */
-export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, impactOutline, onPull, onAim, onLaunch, onImpact, onFinish, onArmChange, onNotice }) {
+export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, impactOutline, onPull, onAim, onCancelAim, onLaunch, onImpact, onFinish, onArmChange, onNotice }) {
   const field = arena.querySelector(".map-stage");
   const art = tray.querySelector("[data-launch-art], .countryball") ?? tray.firstElementChild;
   const fork = arena.querySelector(".launch-fork");
@@ -549,6 +549,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
       elastic.setAttribute("display", "none");
       clearSprite();
       setState(armed ? "armed" : "idle");
+      onCancelAim?.();
       onNotice?.("Aim the dotted ring inside the map.");
       return false;
     }
@@ -655,6 +656,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     resetDrag(drag.id);
     hideAim();
     setState(armed ? "armed" : "idle");
+    onCancelAim?.();
   }
 
   function cancelPointer(event) {

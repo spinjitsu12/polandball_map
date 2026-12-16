@@ -1,3 +1,5 @@
+import { listenToTrackpad } from "./trackpad.js?v=0.7.1";
+
 const svgNS = "http://www.w3.org/2000/svg";
 
 function element(name, attrs = {}) {
@@ -61,6 +63,7 @@ export function mountMap(host, source, { bounds, onSelect }) {
   let frame = null;
   let motion;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const trackpad = new AbortController();
   const pointers = new Map();
   const resetView = () => bounds ? framed(bounds, world[2] / world[3]) : world;
   let view = resetView();
@@ -118,22 +121,28 @@ export function mountMap(host, source, { bounds, onSelect }) {
     moveView([view[0] + dx / scale, view[1] + dy / scale, view[2], view[3]]);
   }
 
-  function pinch(before, now, other) {
-    const previousSpan = Math.hypot(before[0] - other[0], before[1] - other[1]);
-    const span = Math.hypot(now[0] - other[0], now[1] - other[1]);
-    if (!previousSpan || !span) return;
+  function zoomAt(ratio, [fromX, fromY], [toX, toY] = [fromX, fromY]) {
     const [left, top, previousWidth, previousHeight] = view;
-    const nextWidth = clamp(previousWidth * previousSpan / span, 4, world[2] * 1.22);
+    const nextWidth = clamp(previousWidth * ratio, 4, world[2] * 1.22);
     const factor = nextWidth / previousWidth;
     const scale = viewScale();
     const box = svg.getBoundingClientRect();
     const insetX = box.left + (width - previousWidth * scale) / 2;
     const insetY = box.top + (height - previousHeight * scale) / 2;
-    const x = ((before[0] + other[0]) / 2 - insetX) / scale;
-    const y = ((before[1] + other[1]) / 2 - insetY) / scale;
-    const nextX = ((now[0] + other[0]) / 2 - insetX) / scale;
-    const nextY = ((now[1] + other[1]) / 2 - insetY) / scale;
+    const x = (fromX - insetX) / scale;
+    const y = (fromY - insetY) / scale;
+    const nextX = (toX - insetX) / scale;
+    const nextY = (toY - insetY) / scale;
     moveView([left + x - nextX * factor, top + y - nextY * factor, nextWidth, previousHeight * factor]);
+  }
+
+  function pinch(before, now, other) {
+    const previousSpan = Math.hypot(before[0] - other[0], before[1] - other[1]);
+    const span = Math.hypot(now[0] - other[0], now[1] - other[1]);
+    if (previousSpan && span) {
+      zoomAt(previousSpan / span, [(before[0] + other[0]) / 2, (before[1] + other[1]) / 2],
+        [(now[0] + other[0]) / 2, (now[1] + other[1]) / 2]);
+    }
   }
 
   function hitTest(pointerX, pointerY) {
@@ -206,12 +215,12 @@ export function mountMap(host, source, { bounds, onSelect }) {
   svg.addEventListener("pointercancel", event => pointers.delete(event.pointerId));
   svg.addEventListener("lostpointercapture", event => pointers.delete(event.pointerId));
 
-  svg.addEventListener("wheel", event => {
-    event.preventDefault();
-    if (pointers.size || event.ctrlKey || !(event.deltaX || event.deltaY)) return;
-    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1;
-    pan(event.deltaX * unit, event.deltaY * unit);
-  }, { passive: false });
+  listenToTrackpad(svg, {
+    signal: trackpad.signal,
+    canMove: () => !pointers.size,
+    pan,
+    zoom(factor, x, y) { zoomAt(1 / factor, [x, y]); }
+  });
 
   host.addEventListener("keydown", event => {
     if (event.target !== host) return;
@@ -249,6 +258,7 @@ export function mountMap(host, source, { bounds, onSelect }) {
   drawView();
   return {
     destroy() {
+      trackpad.abort();
       observer.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
     },

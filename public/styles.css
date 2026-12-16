@@ -1045,7 +1045,6 @@ body:is([data-play-state="intro"], [data-play-state="arena"]) .version-mark {
   .quiz-hud .round-progress { width: auto; min-width: 79px; font-size: .72rem; }
   .round-score { padding: 5px 6px; font-size: 1.18rem; }
   .question-timer-value { font-size: 1.42rem; }
-  #next-question { padding-inline: 9px; }
 }
 @media (max-width: 690px) and (max-height: 550px) {
   .topbar-inner { height: 48px; }

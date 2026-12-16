@@ -1,20 +1,20 @@
 import { icon } from "./icons.js";
-import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.7.0";
-import { mountMap } from "./map.js?v=0.7.0";
-import { mountGlobe } from "./globe.js?v=0.7.0";
-import { mountLauncher } from "./launch.js?v=0.7.0";
-import { playSound, unlockSound } from "./sound.js?v=0.7.0";
-import { setupSettings } from "./settings.js?v=0.7.0";
-import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.7.0";
-import { mountQuestionTimer } from "./question-timer.js?v=0.7.0";
-import { distanceToCountry } from "./distance.js?v=0.7.0";
+import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.7.1";
+import { mountMap } from "./map.js?v=0.7.1";
+import { mountGlobe } from "./globe.js?v=0.7.1";
+import { mountLauncher } from "./launch.js?v=0.7.1";
+import { playSound, unlockSound } from "./sound.js?v=0.7.1";
+import { setupSettings } from "./settings.js?v=0.7.1";
+import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.7.1";
+import { mountQuestionTimer } from "./question-timer.js?v=0.7.1";
+import { distanceToCountry } from "./distance.js?v=0.7.1";
 
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
 const numbers = new Intl.NumberFormat();
 const hitLeewayKm = 2;
-const openWaterLeewayKm = 10;
-const correctAnswerDelay = 650;
+const openWaterLeewayKm = 20;
+const missedAnswerDelay = 1500;
 const launchInstruction = "Pull back to aim\nRelease to launch";
 const desktopLaunch = matchMedia("(hover: hover) and (pointer: fine)");
 const state = { started: false, startRegion: "", mode: "map", review: false, recall: false, region: "world", atlasRegion: "world", atlasQuery: "", atlasId: null };
@@ -157,17 +157,24 @@ function nextQuestion(question) {
   prepareQuestion();
   if (!currentQuestion()) playSound("complete");
   render();
+  if (question.result.aimView && currentQuestion()?.kind === "map") {
+    map.restoreAimView(question.result.aimView);
+  }
   screen.querySelector("#question-title")?.focus({ preventScroll: true });
+}
+
+function canAdvance() {
+  return currentPage() === "play" && !document.hidden && !pickerOpen && !settings.isOpen();
 }
 
 function scheduleAutoAdvance() {
   clearTimeout(advanceTimer);
-  if (currentPage() !== "play" || document.hidden || pickerOpen || settings.isOpen()) return;
+  if (!canAdvance()) return;
   const question = currentQuestion();
-  if (!question?.result?.correct) return;
+  if (!question?.result) return;
   advanceTimer = setTimeout(() => {
-    if (currentPage() === "play" && !document.hidden) nextQuestion(question);
-  }, correctAnswerDelay);
+    if (canAdvance()) nextQuestion(question);
+  }, question.result.correct ? 0 : missedAnswerDelay);
 }
 
 function answer(id, { shot = false, timedOut = false, miss = null } = {}) {
@@ -176,7 +183,8 @@ function answer(id, { shot = false, timedOut = false, miss = null } = {}) {
   if (!shot && !timedOut && timer?.pause() <= 0) return answer(null, { timedOut: true });
   const correct = id === question.id;
   const assisted = Boolean(question.hinted);
-  question.result = { id, correct, shot, timedOut, miss, assisted };
+  const aimView = question.kind === "map" ? map?.getAimView() : undefined;
+  question.result = { id, correct, shot, timedOut, miss, assisted, aimView };
   if (correct && !assisted) {
     round.correct++;
     if (shot) round.found.add(id);
@@ -185,8 +193,12 @@ function answer(id, { shot = false, timedOut = false, miss = null } = {}) {
   const retry = practiceFollowup(question, correct, { assisted });
   if (retry) round.questions.push(retry);
   if ((question.kind === "flag" && id) || timedOut) playSound(correct ? "correct" : "wrong");
+  if (correct && canAdvance()) {
+    nextQuestion(question);
+    return;
+  }
   render();
-  screen.querySelector("#next-question")?.focus({ preventScroll: true });
+  if (!settings.isOpen()) screen.querySelector(".result-message")?.focus({ preventScroll: true });
 }
 
 function showHint() {
@@ -441,7 +453,6 @@ function renderPlay() {
   });
   screen.querySelector("#skip")?.addEventListener("click", () => answer(null));
   screen.querySelector("#hint")?.addEventListener("click", showHint);
-  screen.querySelector("#next-question")?.addEventListener("click", () => nextQuestion(question));
   screen.querySelector("#restart")?.addEventListener("click", () => {
     state.review = false;
     startRound();
@@ -595,9 +606,14 @@ function mountPlayMap(question) {
   });
   for (const id of round.found) map.showFlag(id);
   if (result) {
-    if (result.correct && result.shot && result.assisted) map.showFlag(country.id);
-    else if (result.miss) map.showMiss(result.miss);
-    else if (!result.correct) map.reveal(country.id);
+    if (result.correct) {
+      if (result.shot && result.assisted) map.showFlag(country.id);
+      map.restoreAimView(result.aimView);
+    } else if (result.miss) map.showMiss(result.miss, result.aimView);
+    else {
+      map.restoreAimView(result.aimView);
+      map.reveal(country.id);
+    }
     map.flush();
     return;
   }
@@ -614,6 +630,7 @@ function mountPlayMap(question) {
       if (x === null) map.setAimHighlight(null);
       else map.setAimHighlight(map.hitTest(x, y), x, y);
     },
+    onCancelAim() { map.restoreAimView(); },
     resolveTarget({ x, y }) {
       if (pickerOpen || settings.isOpen()) return { playable: false };
       const bounds = stage.getBoundingClientRect();
@@ -648,7 +665,7 @@ function mountPlayMap(question) {
     onImpact(result) {
       playSound(result.correct ? "hit" : "miss");
       if (result.correct) {
-        const duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 285;
+        const duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 185;
         map.showFlag(country.id, result.impact, duration);
       }
     },
@@ -688,11 +705,10 @@ function feedback(question) {
   const heading = correct ? (assisted ? "Solved with a hint" : shot ? "Right on target!" : "You got it!") : timedOut ? "Time’s up" : id ? `You picked ${byId.get(id).name}.` : shot ? "Missed the country." : "Skipped for review.";
   const message = correct ? country.name : `The answer is ${country.name}.`;
   return `<div class="quiz-actions result ${correct ? "result-right" : "result-wrong"}">
-    <div class="result-message" role="status">
+    <div class="result-message" role="status" tabindex="-1">
       <span class="result-icon">${icon(correct ? "check" : "pin", 19)}</span>
       <div><strong>${escape(heading)}</strong><small>${escape(message)}${miss ? ` <span data-distance-km="${miss.km}">${formatDistance(miss.km, settings.current().unit)}</span> away.` : ""}</small></div>
     </div>
-    <button class="primary" type="button" id="next-question">${round.index + 1 === round.questions.length ? "See results" : "Next question"}</button>
   </div>`;
 }
 
