@@ -4,6 +4,9 @@ const day = 24 * 60 * 60 * 1000;
 const relearnDelay = 10 * 60 * 1000;
 const reviewDays = [1, 3, 7, 14, 30, 60];
 const masteryStage = 3;
+const uint32Range = 2 ** 32;
+const randomValues = new Uint32Array(128);
+let remainingValues = 0;
 export const regions = ["Africa", "Asia", "Europe", "North America", "Oceania", "South America"];
 
 export function loadProgress() {
@@ -70,10 +73,27 @@ export function practiceSummary(countries, progress, { now = Date.now() } = {}) 
   return { due, learning, mastered: complete, nextDue };
 }
 
+function randomIndex(length) {
+  const crypto = globalThis.crypto;
+  if (!crypto?.getRandomValues) return Math.floor(Math.random() * length);
+
+  // Reject the incomplete interval so every index has the same number of possible draws.
+  const limit = uint32Range - uint32Range % length;
+  let value;
+  do {
+    if (remainingValues === 0) {
+      crypto.getRandomValues(randomValues);
+      remainingValues = randomValues.length;
+    }
+    value = randomValues[--remainingValues];
+  } while (value >= limit);
+  return value % length;
+}
+
 export function shuffle(items) {
   const result = [...items];
   for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = randomIndex(i + 1);
     [result[i], result[j]] = [result[j], result[i]];
   }
   return result;
@@ -86,14 +106,12 @@ export function createRound(countries, mode, progress, { recall = false, now = D
   const ids = shuffle([...new Set(countries.map(country => country.id))]);
   if (!recall) return ids.map(id => ({ id, kind: mode }));
 
+  // A stable sort keeps the shuffled order within each recall priority.
   return ids.map(id => {
     const stats = progress.countries[id]?.[mode];
-    const dueAt = stats?.dueAt ?? 0;
-    const priority = !stats ? 1 : dueAt <= now ? 0 : 2;
-    return { id, priority, dueAt, missed: stats?.missed ?? false, last: stats?.last ?? 0 };
-  }).sort((a, b) =>
-    a.priority - b.priority || a.dueAt - b.dueAt || Number(b.missed) - Number(a.missed) || a.last - b.last
-  ).map(({ id }) => ({ id, kind: mode }));
+    const priority = !stats ? 1 : (stats.dueAt ?? 0) <= now ? 0 : 2;
+    return { id, priority };
+  }).sort((a, b) => a.priority - b.priority).map(({ id }) => ({ id, kind: mode }));
 }
 
 // These designs can look identical at the size and proportions used in the quiz.

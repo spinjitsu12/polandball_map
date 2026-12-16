@@ -1,4 +1,4 @@
-import { listenToTrackpad } from "./trackpad.js?v=0.8.0";
+import { listenToTrackpad } from "./trackpad.js?v=0.8.1";
 
 const svgNS = "http://www.w3.org/2000/svg";
 

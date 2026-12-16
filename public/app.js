@@ -1,13 +1,13 @@
 import { icon } from "./icons.js";
-import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.8.0";
-import { mountMap } from "./map.js?v=0.8.0";
-import { mountGlobe } from "./globe.js?v=0.8.0";
-import { mountLauncher } from "./launch.js?v=0.8.0";
-import { playSound, stopSounds, unlockSound } from "./sound.js?v=0.8.0";
-import { setupSettings } from "./settings.js?v=0.8.0";
-import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.8.0";
-import { mountQuestionTimer } from "./question-timer.js?v=0.8.0";
-import { distanceToCountry } from "./distance.js?v=0.8.0";
+import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.8.1";
+import { mountMap } from "./map.js?v=0.8.1";
+import { mountGlobe } from "./globe.js?v=0.8.1";
+import { mountLauncher } from "./launch.js?v=0.8.1";
+import { playSound, stopSounds, unlockSound } from "./sound.js?v=0.8.1";
+import { setupSettings } from "./settings.js?v=0.8.1";
+import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.8.1";
+import { mountQuestionTimer } from "./question-timer.js?v=0.8.1";
+import { distanceToCountry } from "./distance.js?v=0.8.1";
 
 const screen = document.querySelector("#screen");
 const progress = loadProgress();

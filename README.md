@@ -1,6 +1,6 @@
 # Worldball
 
-Browser version **v0.8.0**.
+Browser version **v0.8.1**.
 
 Learn where countries are and recognize their flags with original Polandball-style characters. Both games cover 195 countries, including all 193 UN members plus Vatican City (Holy See) and Palestine. In the browser, practice the whole world, one of six continents, one of 24 focus regions, or a study pack such as The Stans, Baltic States, or Benelux.
 
@@ -10,11 +10,11 @@ Choose a region or study pack before starting. Use **Choose multiple regions…*
 
 The country under the aiming ring brightens. Hold aim on one country for 0.4 seconds to start zooming in around the aiming point. The zoom slows as it approaches the close-up limit. The globe eases back to the previous view when you aim farther away, shoot, or cancel. Shots into open water within 20 km of the target count as hits. Shots on other land have 2 km of border leeway.
 
-Regular rounds shuffle each country in your selection. The score counts first-try answers without hints, and the total stays fixed through the round. Use **Review misses** at the end to revisit misses, skips, and questions you solved with a hint.
+Regular rounds use the browser’s random number generator to draw a fresh order, with each selected country appearing once. The score counts first-try answers without hints, and the total stays fixed through the round. Use **Review misses** at the end to revisit misses, skips, and questions you solved with a hint.
 
 **Keep guessing** is on by default. In Globe Launch, a wrong guess shows the distance to the target and leaves its location hidden. If the timer expires, you can keep practicing that country untimed. Choose **Move to next question** to reveal each missed answer and see its dashed route. With automatic advance, that feedback stays for two seconds, and correct answers advance as soon as the hit animation finishes. In Settings, choose **Press Next** to control when you move on. After a hit without a hint, the flag stays painted for the rest of the round.
 
-Recall Practice prioritizes due reviews, and the passport lets you review location and flag misses separately. In Settings, choose a 20-second timer or Untimed practice, change the globe controls or distance units, and adjust the theme, volume, and sound effects. Your progress and preferences are saved in the current browser.
+Recall Practice puts due reviews first and shuffles countries within each priority group. The passport lets you review location and flag misses separately. In Settings, choose a 20-second timer or Untimed practice, change the globe controls or distance units, and adjust the theme, volume, and sound effects. Your progress and preferences are saved in the current browser.
 
 From the repository root, start a local server with Python 3.
 
