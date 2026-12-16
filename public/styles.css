@@ -379,6 +379,18 @@ body:not([data-page]) .hero{display:flex}
 .result-message small{display:block;color:#414f62;font-size:.8rem;overflow-wrap:anywhere}
 .result-icon{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:50%;background:#f6dcca;color:#7e4d2b}
 .result-right .result-icon{background:#c2eace;color:#255942}
+.attempt-feedback {
+  min-width: 0;
+  padding: 6px 11px;
+  border: 1.5px solid #25354e;
+  border-radius: 11px 8px 10px 7px;
+  background: #ffe8b9 var(--grain);
+  color: #30283d;
+  font: 1.08rem/1.15 var(--hand);
+  text-align: center;
+  box-shadow: 2px 2px #172541;
+}
+.attempt-feedback:focus { outline: none; }
 .flag-stage{
   display:grid;
   grid-template-columns:1fr 1fr;

@@ -3,10 +3,6 @@ const masterVolume = .44;
 const silence = .0001;
 
 const effects = {
-  pull: {
-    tones: [{ pitch: 178, slide: 322, length: .098, volume: .082, wave: "triangle" }],
-    texture: { pitch: 720, slide: 1060, length: .071, volume: .041 }
-  },
   launch: {
     tones: [
       { pitch: 390, slide: 670, length: .069, volume: .12, wave: "triangle" },
@@ -63,6 +59,8 @@ let audio;
 let master;
 let noise;
 let unlocking;
+let playbackVersion = 0;
+const playing = new Map();
 
 try {
   enabled = globalThis.localStorage?.getItem(preferenceKey) !== "off";
@@ -76,6 +74,7 @@ export function soundEnabled() {
 
 export function setSoundEnabled(value) {
   enabled = Boolean(value);
+  if (!enabled) stopSounds();
   try {
     globalThis.localStorage?.setItem(preferenceKey, enabled ? "on" : "off");
   } catch {
@@ -87,6 +86,7 @@ export function setSoundEnabled(value) {
 export function setSoundVolume(value) {
   if (!Number.isFinite(value)) return;
   volume = Math.max(0, Math.min(1, value));
+  if (!volume) stopSounds();
   syncMasterVolume();
 }
 
@@ -96,7 +96,7 @@ function syncMasterVolume() {
 
 export function unlockSound(event) {
   if (event?.type === "pointerdown" && event.pointerType !== "mouse") return;
-  if (!enabled || !volume || unlocking) return;
+  if (!enabled || !volume || unlocking || globalThis.document?.hidden) return;
 
   const AudioContext = globalThis.AudioContext ?? globalThis.webkitAudioContext;
   if (!AudioContext) return;
@@ -138,6 +138,38 @@ function envelope(volume, start, length) {
   return gain;
 }
 
+function scheduleVoice(source, gain, start, length, filter) {
+  playing.set(source, { gain: gain.gain, start });
+  source.onended = () => {
+    playing.delete(source);
+    source.disconnect();
+    filter?.disconnect();
+    gain.disconnect();
+  };
+  source.start(start);
+  source.stop(start + length + .01);
+}
+
+export function stopSounds() {
+  playbackVersion++;
+  if (!playing.size) return;
+  const now = audio.currentTime;
+  for (const [source, { gain, start }] of playing) {
+    try {
+      const fade = audio.state === "running" && start <= now;
+      source.stop(now + (fade ? .025 : 0));
+      if (fade) {
+        if (gain.cancelAndHoldAtTime) gain.cancelAndHoldAtTime(now);
+        else gain.cancelScheduledValues(now);
+        gain.setTargetAtTime(0, now, .005);
+      }
+    } catch {
+      // A voice can finish or its audio device can close before cancellation.
+    }
+  }
+  playing.clear();
+}
+
 function tone({ pitch, slide, delay = 0, length, volume, wave = "sine" }, when) {
   const start = when + delay;
   const oscillator = audio.createOscillator();
@@ -146,12 +178,7 @@ function tone({ pitch, slide, delay = 0, length, volume, wave = "sine" }, when) 
   oscillator.frequency.setValueAtTime(pitch, start);
   if (slide) oscillator.frequency.exponentialRampToValueAtTime(slide, start + length * .86);
   oscillator.connect(gain);
-  oscillator.onended = () => {
-    oscillator.disconnect();
-    gain.disconnect();
-  };
-  oscillator.start(start);
-  oscillator.stop(start + length + .01);
+  scheduleVoice(oscillator, gain, start, length);
 }
 
 function noiseTexture({ pitch, slide, delay = 0, length, volume }, when) {
@@ -172,21 +199,16 @@ function noiseTexture({ pitch, slide, delay = 0, length, volume }, when) {
   filter.Q.value = .85;
   source.connect(filter);
   filter.connect(gain);
-  source.onended = () => {
-    source.disconnect();
-    filter.disconnect();
-    gain.disconnect();
-  };
-  source.start(start);
-  source.stop(start + length + .01);
+  scheduleVoice(source, gain, start, length, filter);
 }
 
 export function playSound(name) {
   const sound = effects[name];
-  if (!enabled || !volume || !audio || !sound?.tones) return;
+  if (!enabled || !volume || !audio || !sound?.tones || globalThis.document?.hidden) return;
+  const version = playbackVersion;
 
   const play = () => {
-    if (!enabled || !volume || audio.state !== "running") return;
+    if (version !== playbackVersion || !enabled || !volume || audio.state !== "running" || globalThis.document?.hidden) return;
     try {
       const when = audio.currentTime + .012;
       for (const entry of sound.tones) tone(entry, when);

@@ -1,7 +1,7 @@
 import "./vendor/d3-array.min.js";
 import "./vendor/d3-geo.min.js";
-import { projectAtlas, unprojectAtlas } from "./distance.js?v=0.7.1";
-import { listenToTrackpad } from "./trackpad.js?v=0.7.1";
+import { projectAtlas, unprojectAtlas } from "./distance.js?v=0.8.0";
+import { listenToTrackpad } from "./trackpad.js?v=0.8.0";
 
 const d3 = globalThis.d3;
 const sphere = { type: "Sphere" };
@@ -53,11 +53,16 @@ const maxZoom = 12;
 const zoomDuration = 205;
 const zoomStep = 1.25;
 const aimDwellDelay = 400;
-const aimZoomDuration = 1250;
+const aimZoomRate = .00036;
 const aimReturnDuration = 280;
-const aimZoomFactor = 1.9;
 const turnSettleDelay = 105;
 const paintReuseThreshold = 80;
+const neighboringFlagGap = .065;
+const flagBoundsAxes = [
+  [1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, -1, 0],
+  [1, 0, 1], [1, 0, -1], [0, 1, 1], [0, 1, -1],
+  [1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1]
+];
 const radians = Math.PI / 180;
 const eased = fraction => 1 - (1 - fraction) ** 3;
 let paperGrain;
@@ -203,6 +208,47 @@ function shapeContains(shape, point, vector) {
   return dotProduct(center, vector) >= minimum && d3.geoContains(shape.geometry[0], point);
 }
 
+function flagBoundsSamples(polygons) {
+  const points = polygons.flatMap(([exterior]) => exterior.slice(0, -1).map(unitVector));
+  const samples = new Set();
+  for (const axis of flagBoundsAxes) {
+    let low, high, minimum = Infinity, maximum = -Infinity;
+    for (const point of points) {
+      const coordinate = dotProduct(point, axis);
+      if (coordinate < minimum) { low = point; minimum = coordinate; }
+      if (coordinate > maximum) { high = point; maximum = coordinate; }
+    }
+    if (low) samples.add(low);
+    if (high) samples.add(high);
+  }
+  return [...samples];
+}
+
+function flagSections([full, coarse]) {
+  // Nearby islands share artwork. Distant territories use their own copy of the flag.
+  const groups = [];
+  for (const [index, polygon] of full.coordinates.entries()) {
+    const centre = d3.geoCentroid({ type: "Polygon", coordinates: polygon });
+    const cap = shapeCap(centre, { coordinates: [polygon] });
+    const part = { index, cap };
+    const group = [part];
+    for (let groupIndex = groups.length - 1; groupIndex >= 0; groupIndex--) {
+      if (groups[groupIndex].some(other => {
+        const reach = cap.radius + other.cap.radius + neighboringFlagGap;
+        return reach >= Math.PI || dotProduct(cap.center, other.cap.center) >= Math.cos(reach);
+      })) group.push(...groups.splice(groupIndex, 1)[0]);
+    }
+    groups.push(group);
+  }
+  return groups.map(group => {
+    const indices = group.map(({ index }) => index);
+    const geometry = [full, coarse].map(source => ({
+      type: "MultiPolygon", coordinates: indices.map(index => source.coordinates[index])
+    }));
+    return { geometry, samples: flagBoundsSamples(geometry[0].coordinates) };
+  });
+}
+
 function prepareAtlas(atlas) {
   if (caches.has(atlas)) return caches.get(atlas);
   const countries = new Map(atlas.countries.map(entry => {
@@ -293,6 +339,9 @@ export function mountGlobe(host, atlas, {
   let aimedCountry = null;
   let aimDwell;
   let aimView;
+  let aimOrigin;
+  let aimPointerX;
+  let aimPointerY;
   let locked = false;
   let changed = true;
   let moved = false;
@@ -324,9 +373,12 @@ export function mountGlobe(host, atlas, {
 
   function outlineFor(country) {
     if (!paintOutlines.has(country.id)) {
-      outline = { shape: new Path2D(), left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
-      outlinePath(country.geometry[outlineLevel]);
-      paintOutlines.set(country.id, outline);
+      const sections = country.flagSections.map(({ geometry, samples }) => {
+        outline = { shape: new Path2D(), samples, left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+        outlinePath(geometry[outlineLevel]);
+        return outline;
+      });
+      paintOutlines.set(country.id, sections);
     }
     return paintOutlines.get(country.id);
   }
@@ -335,8 +387,9 @@ export function mountGlobe(host, atlas, {
     const shape = new Path2D();
     const unpainted = [];
     for (const country of countries) {
-      if (paints.has(country.id)) shape.addPath(outlineFor(country).shape);
-      else unpainted.push(country.geometry[level]);
+      if (paints.has(country.id)) {
+        for (const outline of outlineFor(country)) shape.addPath(outline.shape);
+      } else unpainted.push(country.geometry[level]);
     }
     if (unpainted.length) d3.geoPath(projection, shape)(geometryCollection(unpainted));
     return shape;
@@ -424,25 +477,26 @@ export function mountGlobe(host, atlas, {
     return colors;
   }
 
-  function paintFlag(paint, now) {
-    const { country, image, impact, start, duration } = paint;
-    const spread = duration ? clamp((now - start) / duration, 0, 1) : 1;
-    if (spread >= 1) paint.duration = 0;
-    const { shape, left, top, right, bottom } = outlineFor(country);
-    const small = !country.path && visible(country.position);
-    if (!small && (!Number.isFinite(left) || left === right || top === bottom)) return;
-    const [bx, by] = small ? projection(country.position) : [0, 0];
-    const x0 = small ? bx - 9 : left, x1 = small ? bx + 9 : right;
-    const y0 = small ? by - 9 : top, y1 = small ? by + 9 : bottom;
-    if (x0 > size.width || x1 < 0 || y0 > size.height || y1 < 0) return;
-    if (!small && country.marker && Math.min(x1 - x0, y1 - y0) < 4) dot(country.position, 2.45, "#fff1c7");
-    const silhouette = small ? new Path2D() : shape;
-    if (small) silhouette.ellipse(bx, by, 9, 8, -.19, 0, 2 * Math.PI);
+  function paintFlagSection(section, image, source, spread, view, ink) {
+    const { shape, samples, left, right, top, bottom } = section;
+    if (!Number.isFinite(left) || left === right || top === bottom
+        || left > size.width || right < 0 || top > size.height || bottom < 0) return;
+
+    // Use the whole land section for texture placement, including points beyond the horizon.
+    let x0 = left, x1 = right, y0 = top, y1 = bottom;
+    for (const point of samples) {
+      const x = size.x + view.radius * dotProduct(point, view.east);
+      const y = size.y - view.radius * dotProduct(point, view.north);
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
     ctx.save();
-    ctx.clip(silhouette, "evenodd");
-    if (impact && spread < 1) {
-      const [x, y] = projection(impact);
-      const extent = Math.hypot(Math.max(Math.abs(x0 - x), Math.abs(x1 - x)), Math.max(Math.abs(y0 - y), Math.abs(y1 - y)));
+    ctx.clip(shape, "evenodd");
+    if (source) {
+      const [x, y] = source;
+      const extent = Math.hypot(Math.max(Math.abs(left - x), Math.abs(right - x)), Math.max(Math.abs(top - y), Math.abs(bottom - y)));
       const radius = Math.max(.08, extent * 1.09 * (1 - (1 - spread) ** 2));
       ctx.beginPath();
       for (let index = 0; index < 40; index++) {
@@ -460,10 +514,35 @@ export function mountGlobe(host, atlas, {
     if (image.complete && image.naturalWidth) ctx.drawImage(image, x0, y0, x1 - x0, y1 - y0);
     ctx.restore();
     if (spread >= 1) {
-      ctx.strokeStyle = "#fff9df";
-      ctx.lineWidth = 1.6;
-      ctx.stroke(silhouette);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = clamp(Math.min(right - left, bottom - top) * .16, .32, .9);
+      ctx.stroke(shape);
     }
+  }
+
+  function paintFlag(paint, now, view, ink) {
+    const { country, image, impact, start, duration } = paint;
+    const spread = duration ? clamp((now - start) / duration, 0, 1) : 1;
+    if (spread >= 1) paint.duration = 0;
+    const source = impact && spread < 1 ? projection(impact) : null;
+    const sections = outlineFor(country);
+    if (!country.path && visible(country.position)) {
+      const [x, y] = projection(country.position);
+      const shape = new Path2D();
+      shape.ellipse(x, y, 9, 8, -.19, 0, 2 * Math.PI);
+      paintFlagSection({ shape, samples: [], left: x - 9, right: x + 9, top: y - 9, bottom: y + 9 }, image, source, spread, view, ink);
+      return;
+    }
+    if (country.marker && country.path) {
+      const span = Math.max(0, ...sections.map(({ left, right, top, bottom }) => Math.min(right - left, bottom - top)));
+      if (span < 5) {
+        ctx.save();
+        ctx.globalAlpha = clamp((5 - span) / 3, 0, 1);
+        dot(country.position, 2.45, "#fff1c7");
+        ctx.restore();
+      }
+    }
+    for (const section of sections) paintFlagSection(section, image, source, spread, view, ink);
   }
 
   function paintAimHighlight() {
@@ -612,8 +691,14 @@ export function mountGlobe(host, atlas, {
     for (const country of model.markers) {
       if (!paints.has(country.id) && country.id !== marked) dot(country.position, camera[2] >= 1.5 ? 3 : 2.45, "#fff1c7");
     }
-    for (const paint of paints.values()) {
-      if (inView(paint.country)) paintFlag(paint, now);
+    if (paints.size) {
+      const azimuth = camera[0] * radians;
+      const elevation = camera[1] * radians;
+      const sinX = Math.sin(azimuth), cosX = Math.cos(azimuth), sinY = Math.sin(elevation);
+      const view = { radius: r, east: [-sinX, cosX, 0], north: [-sinY * cosX, -sinY * sinX, Math.cos(elevation)] };
+      for (const paint of paints.values()) {
+        if (inView(paint.country)) paintFlag(paint, now, view, palette.border);
+      }
     }
     if (route) paintRoute();
 
@@ -631,7 +716,10 @@ export function mountGlobe(host, atlas, {
       const position = motion.arc && progress < 1 ? motion.arc(ease) : motion.target;
       camera = [position[0], position[1], scale];
       changed = true;
-      if (progress === 1) motion = null;
+      if (progress === 1) {
+        if (motion.target === aimView) aimView = undefined;
+        motion = null;
+      }
     }
     advanceAimZoom(now);
     const drawGlobe = globeDirty || changed;
@@ -752,12 +840,12 @@ export function mountGlobe(host, atlas, {
   function startAimZoom() {
     aimDwell.timeout = undefined;
     if (locked || destroyed || media.matches || motion || pointers.size || camera[2] >= maxZoom) return;
-    aimView ??= [...camera];
-    const toZoom = Math.min(maxZoom, aimView[2] * aimZoomFactor);
-    if (toZoom <= camera[2]) return;
+    if (!aimView) {
+      aimView = [...camera];
+      aimOrigin = [aimDwell.x, aimDwell.y];
+    }
     aimDwell.started = performance.now();
     aimDwell.fromZoom = camera[2];
-    aimDwell.toZoom = toZoom;
     schedule();
   }
 
@@ -767,9 +855,11 @@ export function mountGlobe(host, atlas, {
       stopAimZoom();
       return;
     }
-    const { started, fromZoom, toZoom, x, y } = aimDwell;
-    const progress = clamp((now - started) / aimZoomDuration, 0, 1);
-    const scale = fromZoom * (toZoom / fromZoom) ** (progress ** 1.6);
+    const { started, fromZoom, x, y } = aimDwell;
+    const elapsed = Math.max(0, now - started);
+    // Taper the zoom rate as a percentage of the current scale.
+    const approach = (maxZoom / fromZoom - 1) * Math.exp(-elapsed * aimZoomRate);
+    const scale = approach < .005 ? maxZoom : maxZoom / (1 + approach);
     if (scale !== camera[2]) {
       aimDwell.anchor ??= geographicAt(x, y);
       if (!aimDwell.anchor || !placeGeographic(aimDwell.anchor, localPoint(x, y), scale)) {
@@ -777,7 +867,7 @@ export function mountGlobe(host, atlas, {
         return;
       }
     }
-    if (progress === 1) stopAimZoom();
+    if (scale === maxZoom) stopAimZoom();
   }
 
   function pinch(a, b) {
@@ -841,6 +931,15 @@ export function mountGlobe(host, atlas, {
       changed = true;
     } else motion = { type: "flight", arc: d3.geoInterpolate(camera, target), start: performance.now(), duration, fromZoom: camera[2], target };
     schedule();
+  }
+
+  function restoreAimView(view = aimView) {
+    stopAimZoom();
+    aimDwell = undefined;
+    aimView = undefined;
+    if (!view?.some((value, index) => value !== camera[index])) return;
+    flyTo(view, aimReturnDuration);
+    if (motion) aimView = view;
   }
 
   function choose(x, y, keyboard = false) {
@@ -985,11 +1084,16 @@ export function mountGlobe(host, atlas, {
     },
     flagPaintColors,
     getAimView: () => aimView,
-    restoreAimView(view = aimView) {
-      aimView = undefined;
-      if (view?.some((value, index) => value !== camera[index])) flyTo(view, aimReturnDuration);
-    },
-    setAimHighlight(countryId, x, y) {
+    restoreAimView,
+    setAimHighlight(countryId, x, y, pointerX, pointerY) {
+      const pointerMoved = Number.isFinite(pointerX) && (pointerX !== aimPointerX || pointerY !== aimPointerY);
+      aimPointerX = pointerX;
+      aimPointerY = pointerY;
+      const driftLimit = clamp(size.height * .14, 44, 84);
+      if (aimView && aimOrigin && !motion && pointerMoved &&
+          Math.hypot(x - aimOrigin[0], y - aimOrigin[1]) > driftLimit) {
+        restoreAimView();
+      }
       const country = enabled && !locked ? model.countries.get(countryId) ?? null : null;
       if (country !== aimedCountry) {
         stopAimZoom();
@@ -1037,6 +1141,7 @@ export function mountGlobe(host, atlas, {
     showFlag(countryId, atlasPoint, duration = 0) {
       const country = model.countries.get(countryId);
       if (!country) return;
+      country.flagSections ??= flagSections(country.geometry);
       const origin = atlasPoint ? unprojectAtlas(atlasPoint) : null;
       const paint = { country, image: flagImage(countryId), impact: origin, duration: origin && !media.matches ? duration : 0, start: performance.now() };
       paints.set(countryId, paint);

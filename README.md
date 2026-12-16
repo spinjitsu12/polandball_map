@@ -1,16 +1,18 @@
 # Worldball
 
-Browser version **v0.7.1**.
+Browser version **v0.8.0**.
 
 Learn where countries are and recognize their flags with original Polandball-style characters. Both games cover 195 countries, including all 193 UN members plus Vatican City (Holy See) and Palestine. In the browser, practice the whole world, one of six continents, one of 24 focus regions, or a study pack such as The Stans, Baltic States, or Benelux.
 
 ## Play in a browser
 
-Choose a region or study pack before starting. Use **Choose multiple regions…** at the bottom of the picker to combine regions in one round. The first visit also shows a short controls guide. Pick **Globe Launch** to practice locations or **Flag Match** to practice flags. The globe keeps its view between questions. Drag, swipe, or scroll with two fingers to spin Earth. Pinch on a touchscreen or trackpad, use the bottom-right zoom buttons, or press the plus and minus keys to zoom. Pull the ball back until the dotted ring is on the target, then release. Cancel a mouse pull by releasing over **Release here to cancel**, pressing Escape, right-clicking, or bringing the ball back to the slingshot. You can also select the ball and then the country, focus the globe and use the arrow keys and Enter, or choose **Click or tap** in Settings to select countries directly.
+Choose a region or study pack before starting. Use **Choose multiple regions…** at the bottom of the picker to combine regions in one round. The first visit also shows a short controls guide. Pick **Globe Launch** to practice locations or **Flag Match** to practice flags. The globe keeps its view between questions. Drag, swipe, or scroll with two fingers to spin Earth. Pinch on a touchscreen or trackpad, use the bottom-right zoom buttons, or press the plus and minus keys to zoom. Pull the ball back until the dotted ring is on the target, then release. To cancel a mouse pull, bring the ball back to the ring around the slingshot and release. Escape and right-click also cancel. You can also select the ball and then the country, focus the globe and use the arrow keys and Enter, or choose **Click or tap** in Settings to select countries directly.
 
-The country under the aiming ring brightens. Hold aim on one country for 0.4 seconds to zoom in around the aiming point. The globe returns to the previous view after the shot or after canceling the pull. Shots into open water within 20 km of the target count as hits. Shots on other land have 2 km of border leeway.
+The country under the aiming ring brightens. Hold aim on one country for 0.4 seconds to start zooming in around the aiming point. The zoom slows as it approaches the close-up limit. The globe eases back to the previous view when you aim farther away, shoot, or cancel. Shots into open water within 20 km of the target count as hits. Shots on other land have 2 km of border leeway.
 
-Regular rounds shuffle every country in your selection. Missed and hinted questions get one retry at the end. Your score counts correct answers without hints. Correct answers advance as soon as the hit animation finishes. After a miss, a dashed route briefly shows the distance to the correct country's closest border before the next question starts. The splat fades as the flag spreads across the country. After a hit without a hint, the flag stays for the rest of the round.
+Regular rounds shuffle each country in your selection. The score counts first-try answers without hints, and the total stays fixed through the round. Use **Review misses** at the end to revisit misses, skips, and questions you solved with a hint.
+
+**Keep guessing** is on by default. In Globe Launch, a wrong guess shows the distance to the target and leaves its location hidden. If the timer expires, you can keep practicing that country untimed. Choose **Move to next question** to reveal each missed answer and see its dashed route. With automatic advance, that feedback stays for two seconds, and correct answers advance as soon as the hit animation finishes. In Settings, choose **Press Next** to control when you move on. After a hit without a hint, the flag stays painted for the rest of the round.
 
 Recall Practice prioritizes due reviews, and the passport lets you review location and flag misses separately. In Settings, choose a 20-second timer or Untimed practice, change the globe controls or distance units, and adjust the theme, volume, and sound effects. Your progress and preferences are saved in the current browser.
 

@@ -113,12 +113,7 @@ export function flagChoices(country, countries, practiceIds = []) {
   return shuffle([country, ...distractors]);
 }
 
-export function practiceFollowup(question, correct, { assisted = question.hinted } = {}) {
-  if (question.retry || (correct && !assisted)) return null;
-  return { id: question.id, kind: question.kind, retry: true };
-}
-
-export function recordAnswer(progress, question, correct, { assisted = question.hinted, now = Date.now() } = {}) {
+export function recordAnswer(progress, question, correct, { assisted = question.hinted, retry = question.retry, now = Date.now() } = {}) {
   const details = (progress.countries[question.id] ??= {});
   const stats = (details[question.kind] ??= { correct: 0, last: 0, missed: false });
   stats.last = ++progress.answers;
@@ -127,9 +122,9 @@ export function recordAnswer(progress, question, correct, { assisted = question.
   const stage = stats.stage ?? 0;
   if (!correct || assisted) {
     // Shorten the wait after relearning without skipping a spacing interval.
-    stats.stage = question.retry ? stage : Math.max(0, stage - 1);
+    stats.stage = retry ? stage : Math.max(0, stage - 1);
     stats.dueAt = now + relearnDelay;
-  } else if (!question.retry && now >= (stats.dueAt ?? 0)) {
+  } else if (!retry && now >= (stats.dueAt ?? 0)) {
     stats.stage = Math.min(stage + 1, reviewDays.length);
     stats.dueAt = now + reviewDays[stats.stage - 1] * day;
   }

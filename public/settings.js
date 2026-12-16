@@ -1,9 +1,9 @@
 import { icon } from "./icons.js";
-import { chooseOption } from "./region-dialog.js?v=0.7.1";
-import { setSoundEnabled, setSoundVolume, soundEnabled } from "./sound.js?v=0.7.1";
+import { chooseOption } from "./region-dialog.js?v=0.8.0";
+import { setSoundEnabled, setSoundVolume, soundEnabled } from "./sound.js?v=0.8.0";
 
 const preferenceKey = "worldball-settings-v1";
-const defaults = { theme: "system", unit: "km", volume: 1, timed: true, controls: "launch" };
+const defaults = { theme: "system", unit: "km", volume: 1, timed: true, controls: "launch", keepGuessing: true, autoAdvance: true };
 const themes = [
   { id: "system", name: "System" },
   { id: "light", name: "Light" },
@@ -21,9 +21,29 @@ const pickers = [
   },
   {
     key: "timed", title: "Question timer",
-    options: [{ id: "timed", name: "Timed (20s)" }, { id: "untimed", name: "Untimed" }]
+    options: [{ id: "timed", name: "Timed (20s)", value: true }, { id: "untimed", name: "Untimed", value: false }]
   },
-  { key: "controls", title: "Globe controls", options: globeControls }
+  { key: "controls", title: "Globe controls", options: globeControls },
+  {
+    key: "keepGuessing", title: "After a wrong guess",
+    options: [
+      {
+        id: "keep", name: "Keep guessing", value: true,
+        description: "See how far off your shot landed and try the same country again. The answer stays hidden."
+      },
+      {
+        id: "next", name: "Move to next question", value: false,
+        description: "Show the answer so you can move on to the next question."
+      }
+    ]
+  },
+  {
+    key: "autoAdvance", title: "Next question",
+    options: [
+      { id: "auto", name: "Automatic", value: true, description: "Continue automatically after feedback." },
+      { id: "manual", name: "Press Next", value: false, description: "Take time to review feedback before continuing." }
+    ]
+  }
 ];
 
 function readPreferences() {
@@ -34,7 +54,9 @@ function readPreferences() {
       unit: saved.unit === "mi" ? "mi" : defaults.unit,
       volume: Number.isFinite(saved.volume) ? Math.min(1, Math.max(0, saved.volume)) : defaults.volume,
       timed: saved.timed !== false,
-      controls: globeControls.some(option => option.id === saved.controls) ? saved.controls : defaults.controls
+      controls: globeControls.some(option => option.id === saved.controls) ? saved.controls : defaults.controls,
+      keepGuessing: saved.keepGuessing !== false,
+      autoAdvance: saved.autoAdvance !== false
     };
   } catch {
     return { ...defaults };
@@ -112,14 +134,13 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
     volume.setAttribute("aria-valuetext", `${volume.value} percent`);
   }
 
-  function chosenId(key) {
-    return key === "timed" ? (preferences.timed ? "timed" : "untimed") : preferences[key];
+  function chosenOption(key, options) {
+    return options.find(option => (option.value ?? option.id) === preferences[key]);
   }
 
   function showChoices() {
     for (const { key, button, options } of choices) {
-      const choice = chosenId(key);
-      button.querySelector(".picker-value").textContent = options.find(({ id }) => id === choice).name;
+      button.querySelector(".picker-value").textContent = chosenOption(key, options).name;
     }
   }
 
@@ -166,10 +187,10 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
         opener: button,
         title,
         groups: [{ label: "", options }],
-        selected: chosenId(key),
+        selected: chosenOption(key, options).id,
         onClose(id) {
-          if (!options.some(option => option.id === id)) return;
-          update({ ...preferences, [key]: key === "timed" ? id === "timed" : id });
+          const choice = options.find(option => option.id === id);
+          if (choice) update({ ...preferences, [key]: choice.value ?? choice.id });
         }
       });
     });

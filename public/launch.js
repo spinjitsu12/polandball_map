@@ -2,6 +2,7 @@ const svgNamespace = "http://www.w3.org/2000/svg";
 const pullThreshold = 7;
 const maximumPull = 112;
 const mouseMaximumPull = 285;
+const cancelReturnPadding = 8;
 const splatDuration = 200;
 const reboundDuration = 385;
 const inkShape = "M-3-14Q1-22 5-14Q7-8 14-11Q23-13 17-5Q11-1 18 4Q26 12 16 11Q9 9 7 16Q4 24-2 16Q-6 8-12 13Q-21 19-19 9Q-17 4-22 2Q-30-3-19-6Q-11-6-13-13Q-17-21-7-17Z";
@@ -67,9 +68,9 @@ function drawBall(sprite, x, y, width = 1, height = width, rotation = 0, axis = 
 /**
  * Points use client coordinates. resolveTarget returns { playable, correct } and
  * may attach game data that is preserved for onImpact and onFinish.
- * onAim receives the current playable preview point or null when it clears.
+ * onAim receives the preview point and pointer position, or null when it clears.
  */
-export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, impactOutline, onPull, onAim, onCancelAim, onLaunch, onImpact, onFinish, onArmChange, onNotice }) {
+export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, impactOutline, onAim, onCancelAim, onLaunch, onImpact, onFinish, onArmChange, onNotice }) {
   const field = arena.querySelector(".map-stage");
   const art = tray.querySelector("[data-launch-art], .countryball") ?? tray.firstElementChild;
   const fork = arena.querySelector(".launch-fork");
@@ -133,6 +134,8 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
   let artVisibility = "";
   let aimX = null;
   let aimY;
+  let aimPointerX;
+  let aimPointerY;
   const aimCurve = {};
   const sample = {};
   const held = {};
@@ -174,10 +177,11 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
       leftForkY: forkMatrix ? 18 * forkMatrix.b + 17 * forkMatrix.d + forkMatrix.f : ballY,
       rightForkX: forkMatrix ? 61 * forkMatrix.a + 17 * forkMatrix.c + forkMatrix.e : ballX + ball.width * .42,
       rightForkY: forkMatrix ? 61 * forkMatrix.b + 17 * forkMatrix.d + forkMatrix.f : ballY,
-      cancelBounds: cancelDrop && !cancelDrop.hidden ? cancelDrop.getBoundingClientRect() : null,
+      cancelRadius: cancelDrop && !cancelDrop.hidden ? cancelDrop.offsetWidth / 2 : 0,
       viewportWidth: document.documentElement.clientWidth,
       viewportHeight: document.documentElement.clientHeight
     };
+    if (layout.cancelRadius) positionCancelDrop();
     layoutDirty = false;
   }
 
@@ -314,27 +318,41 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
       && Math.hypot(pointer.x - pointer.originX, pointer.y - pointer.originY) < pointer.threshold;
   }
 
-  function showCancelDrop(show) {
-    if (!cancelDrop) return;
-    if (cancelDrop.hidden === show) {
-      cancelDrop.hidden = !show;
-      layoutDirty = true;
-    }
-    if (!show) delete cancelDrop.dataset.hovered;
+  function positionCancelDrop() {
+    cancelDrop.style.setProperty("--cancel-x", `${layout.ballX - layout.left}px`);
+    cancelDrop.style.setProperty("--cancel-y", `${layout.ballY - layout.top}px`);
   }
 
-  function inCancelDrop(pointer, bounds) {
-    return pointer.type === "mouse" && pointer.moved && bounds?.width > 0 && bounds.height > 0
-      && pointer.x >= bounds.left && pointer.x < bounds.right
-      && pointer.y >= bounds.top && pointer.y < bounds.bottom;
+  function showCancelDrop(show) {
+    if (!cancelDrop) return;
+    cancelDrop.hidden = !show;
+    if (show) {
+      layout.cancelRadius = cancelDrop.offsetWidth / 2;
+      positionCancelDrop();
+    } else {
+      if (layout) layout.cancelRadius = 0;
+      delete cancelDrop.dataset.hovered;
+    }
+  }
+
+  function cancelDistance(pointer) {
+    return Math.hypot(pointer.x - layout.ballX, pointer.y - layout.ballY);
+  }
+
+  function inCancelDrop(pointer) {
+    return pointer.leftForkRing && layout.cancelRadius > 0 && cancelDistance(pointer) <= layout.cancelRadius;
   }
 
   function reportAim(x, y) {
-    if (!onAim || (x === aimX && y === aimY)) return;
+    const pointerX = x === null ? undefined : drag?.x;
+    const pointerY = x === null ? undefined : drag?.y;
+    if (!onAim || (x === aimX && y === aimY && pointerX === aimPointerX && pointerY === aimPointerY)) return;
     aimX = x;
     aimY = y;
+    aimPointerX = pointerX;
+    aimPointerY = pointerY;
     if (x === null) onAim(null);
-    else onAim(x, y);
+    else onAim(x, y, pointerX, pointerY);
   }
 
   function hideGuide() {
@@ -349,14 +367,14 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
   }
 
   function drawAim() {
-    const overCancel = inCancelDrop(drag, layout.cancelBounds);
+    const overCancel = inCancelDrop(drag);
     if (overCancel) {
       if (!cancelDrop.dataset.hovered) cancelDrop.dataset.hovered = "true";
       const x = layout.ballX + drag.x - drag.originX;
       const y = layout.ballY + drag.y - drag.originY;
       pullPose(x, y, held);
       const ball = makeSprite();
-      ball.style.opacity = ".6";
+      ball.style.opacity = ".38";
       drawBall(ball, x, y, held.width, held.height, held.angle);
       drawBand(x, y + 3);
       hideGuide();
@@ -622,8 +640,10 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
       setArmed(false);
       setState("pulling");
       if (drag.type === "mouse") showCancelDrop(true);
-      onPull?.(drag.type);
     }
+    // The pull starts inside the ring. Arm the drop area only after leaving it.
+    if (!drag.leftForkRing && drag.type === "mouse" && layout.cancelRadius
+        && cancelDistance(drag) > layout.cancelRadius + cancelReturnPadding) drag.leftForkRing = true;
   }
 
   listen(tray, "pointermove", event => {
@@ -635,9 +655,8 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     if (drag?.id !== event.pointerId) return;
     track(event);
     const pointer = drag;
-    const releaseBounds = pointer.type === "mouse" && cancelDrop && !cancelDrop.hidden
-      ? cancelDrop.getBoundingClientRect() : null;
-    if (pointer.moved && (mouseAtRest(pointer) || inCancelDrop(pointer, releaseBounds))) {
+    if (layoutDirty) measure();
+    if (pointer.moved && (mouseAtRest(pointer) || inCancelDrop(pointer))) {
       cancelPull();
       return;
     }
@@ -646,7 +665,6 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
       setArmed(!armed);
       return;
     }
-    if (layoutDirty) measure();
     pullDestination(pointer);
     launch(pointer.targetX, pointer.targetY, pointer.fromX, pointer.fromY, pointer.type);
   });
@@ -684,7 +702,6 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
 
   const observer = new ResizeObserver(queueMeasure);
   observer.observe(arena);
-  if (cancelDrop) observer.observe(cancelDrop);
 
   return {
     arm() {
@@ -700,7 +717,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
       if (destroyed || !drag?.moved) return;
       if (!layoutDirty && frameId === null && !drag.limbLimited && aimX !== null && (canAim?.(aimX, aimY) ?? true)) {
         // A camera change can change the country under a stationary reticle without moving the guide.
-        onAim?.(aimX, aimY);
+        onAim?.(aimX, aimY, drag.x, drag.y);
         return;
       }
       if (aimX !== null) aimX = undefined;

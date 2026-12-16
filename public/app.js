@@ -1,20 +1,20 @@
 import { icon } from "./icons.js";
-import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceFollowup, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.7.1";
-import { mountMap } from "./map.js?v=0.7.1";
-import { mountGlobe } from "./globe.js?v=0.7.1";
-import { mountLauncher } from "./launch.js?v=0.7.1";
-import { playSound, unlockSound } from "./sound.js?v=0.7.1";
-import { setupSettings } from "./settings.js?v=0.7.1";
-import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.7.1";
-import { mountQuestionTimer } from "./question-timer.js?v=0.7.1";
-import { distanceToCountry } from "./distance.js?v=0.7.1";
+import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.8.0";
+import { mountMap } from "./map.js?v=0.8.0";
+import { mountGlobe } from "./globe.js?v=0.8.0";
+import { mountLauncher } from "./launch.js?v=0.8.0";
+import { playSound, stopSounds, unlockSound } from "./sound.js?v=0.8.0";
+import { setupSettings } from "./settings.js?v=0.8.0";
+import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.8.0";
+import { mountQuestionTimer } from "./question-timer.js?v=0.8.0";
+import { distanceToCountry } from "./distance.js?v=0.8.0";
 
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
 const numbers = new Intl.NumberFormat();
 const hitLeewayKm = 2;
 const openWaterLeewayKm = 20;
-const missedAnswerDelay = 1500;
+const missedAnswerDelay = 2000;
 const launchInstruction = "Pull back to aim\nRelease to launch";
 const desktopLaunch = matchMedia("(hover: hover) and (pointer: fine)");
 const state = { started: false, startRegion: "", mode: "map", review: false, recall: false, region: "world", atlasRegion: "world", atlasQuery: "", atlasId: null };
@@ -46,10 +46,13 @@ const settings = setupSettings({
   onChange(updated) {
     syncQuestionTimer(updated.timed);
     syncGlobeControls();
+    const next = screen.querySelector("#next-question");
+    if (next) next.hidden = updated.autoAdvance;
     const distance = screen.querySelector("[data-distance-km]");
     if (distance) distance.textContent = formatDistance(Number(distance.dataset.distanceKm), updated.unit);
   },
   onOpen() {
+    stopSounds();
     launcher?.disarm();
     timer?.pause();
     clearTimeout(advanceTimer);
@@ -62,7 +65,11 @@ const settings = setupSettings({
 for (const event of ["pointerdown", "pointerup", "click", "keydown"]) {
   document.addEventListener(event, unlockSound, { capture: true, passive: true });
 }
-document.addEventListener("visibilitychange", scheduleAutoAdvance);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopSounds();
+  scheduleAutoAdvance();
+});
+window.addEventListener("pagehide", stopSounds);
 
 const symbols = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escape = value => String(value).replace(/[&<>"']/g, char => symbols[char]);
@@ -71,6 +78,10 @@ const countryball = (id, className = "") => `<span class="countryball ${classNam
 const currentPage = () => ["home", "atlas", "progress"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "play";
 const currentQuestion = () => round?.questions[round.index];
 const currentMode = () => modes.find(mode => mode.id === state.mode);
+
+function playGameSound(name) {
+  if (currentPage() === "play" && !pickerOpen && !settings.isOpen()) playSound(name);
+}
 
 function regionName(region) {
   if (Array.isArray(region)) return `${region.length} regions`;
@@ -125,18 +136,23 @@ try {
     ...packs.map(group => [group.id, group])
   ]);
   render();
-  window.addEventListener("hashchange", render);
+  window.addEventListener("hashchange", () => {
+    stopSounds();
+    render();
+  });
 } catch (error) {
   console.error(error);
   screen.innerHTML = `<section class="panel empty-panel"><h2>The atlas couldn’t load.</h2><p>Reload the page to try again.</p><button class="primary" type="button" id="retry">Reload</button></section>`;
   screen.querySelector("#retry").addEventListener("click", () => location.reload());
 }
 
-function startRound() {
+function startRound(reviewIds) {
   const mode = state.review ? "review" : state.mode;
-  const questions = createRound(regionBank(state.region), mode, progress, { recall: state.recall, reviewKind: state.mode });
+  const questions = reviewIds
+    ? createRound([...reviewIds].map(id => byId.get(id)), state.mode, progress)
+    : createRound(regionBank(state.region), mode, progress, { recall: state.recall, reviewKind: state.mode });
   state.recall = false;
-  round = { questions, index: 0, correct: 0, found: new Set() };
+  round = { questions, index: 0, correct: 0, found: new Set(), missed: new Set() };
   prepareQuestion();
   render();
 }
@@ -155,7 +171,7 @@ function nextQuestion(question) {
   if (currentQuestion() !== question || !question?.result) return;
   round.index++;
   prepareQuestion();
-  if (!currentQuestion()) playSound("complete");
+  if (!currentQuestion()) playGameSound("complete");
   render();
   if (question.result.aimView && currentQuestion()?.kind === "map") {
     map.restoreAimView(question.result.aimView);
@@ -163,42 +179,57 @@ function nextQuestion(question) {
   screen.querySelector("#question-title")?.focus({ preventScroll: true });
 }
 
-function canAdvance() {
-  return currentPage() === "play" && !document.hidden && !pickerOpen && !settings.isOpen();
+function canAutoAdvance() {
+  return currentPage() === "play" && settings.current().autoAdvance && !document.hidden && !pickerOpen && !settings.isOpen();
 }
 
 function scheduleAutoAdvance() {
   clearTimeout(advanceTimer);
-  if (!canAdvance()) return;
+  if (!canAutoAdvance()) return;
   const question = currentQuestion();
   if (!question?.result) return;
   advanceTimer = setTimeout(() => {
-    if (canAdvance()) nextQuestion(question);
+    if (canAutoAdvance()) nextQuestion(question);
   }, question.result.correct ? 0 : missedAnswerDelay);
 }
 
 function answer(id, { shot = false, timedOut = false, miss = null } = {}) {
   const question = currentQuestion();
-  if (!question || question.result || question.hidden?.has(id)) return;
+  if (!question || question.result || question.hidden?.has(id) || question.rejected?.has(id)) return;
   if (!shot && !timedOut && timer?.pause() <= 0) return answer(null, { timedOut: true });
   const correct = id === question.id;
   const assisted = Boolean(question.hinted);
   const aimView = question.kind === "map" ? map?.getAimView() : undefined;
-  question.result = { id, correct, shot, timedOut, miss, assisted, aimView };
+  const missedBefore = round.missed.has(question.id);
+  const { keepGuessing } = settings.current();
+  if (!correct || assisted) round.missed.add(question.id);
   if (correct && !assisted) {
-    round.correct++;
+    if (!missedBefore) round.correct++;
     if (shot) round.found.add(id);
   }
-  recordAnswer(progress, question, correct, { assisted });
-  const retry = practiceFollowup(question, correct, { assisted });
-  if (retry) round.questions.push(retry);
-  if ((question.kind === "flag" && id) || timedOut) playSound(correct ? "correct" : "wrong");
-  if (correct && canAdvance()) {
+  if (correct || !missedBefore) recordAnswer(progress, question, correct, { assisted, retry: missedBefore });
+  const advanceNow = correct && canAutoAdvance();
+  const finishingRound = advanceNow && round.index === round.questions.length - 1;
+  if (question.kind === "flag" && id && !finishingRound) playGameSound(correct ? "correct" : "wrong");
+  if (keepGuessing && !correct && (shot || id || timedOut)) {
+    question.attempt = { km: miss?.km, timedOut };
+    if (timedOut) question.clockExpired = true;
+    if (question.kind === "flag" && id) (question.rejected ??= new Set()).add(id);
+    render();
+    if (aimView) map.restoreAimView(aimView);
+    if (!settings.isOpen()) screen.querySelector(".attempt-feedback")?.focus({ preventScroll: true });
+    return;
+  }
+  question.result = { id, correct, shot, timedOut, miss, assisted, aimView, reveal: !keepGuessing };
+  if (advanceNow) {
     nextQuestion(question);
     return;
   }
   render();
-  if (!settings.isOpen()) screen.querySelector(".result-message")?.focus({ preventScroll: true });
+  if (!settings.isOpen()) {
+    const focus = settings.current().autoAdvance ? ".result-message" : "#next-question";
+    screen.querySelector(focus)?.focus({ preventScroll: true });
+  }
 }
 
 function showHint() {
@@ -232,6 +263,7 @@ function syncQuestionTimer(timed) {
   const host = screen.querySelector("#question-timer");
   if (!host) return;
   const question = currentQuestion();
+  timed &&= !question.clockExpired;
   host.hidden = !timed;
   if (!timed) {
     stopQuestionTimer();
@@ -291,6 +323,7 @@ function updatePicker(button, value, display) {
 
 function openPicker(button, choose, options, onSelect) {
   pickerOpen = true;
+  stopSounds();
   launcher?.disarm();
   timer?.pause();
   clearTimeout(advanceTimer);
@@ -433,9 +466,9 @@ function renderPlay() {
       <header class="arcade-hud">
         ${playControls()}
         ${round.questions.length ? `<div class="quiz-hud">
-          <div class="round-progress"><span>${question ? `${question.retry ? "Retry" : state.review ? "Review" : "Question"} ${round.index + 1}` : "Complete"}</span>
+          <div class="round-progress"><span>${question ? `${state.review ? "Review" : "Question"} ${round.index + 1}` : "Complete"}</span>
             <div class="meter" role="progressbar" aria-label="Questions completed" aria-valuemin="0" aria-valuemax="${round.questions.length}" aria-valuenow="${round.index + Number(Boolean(question?.result))}"><span style="width:${(round.index + Number(Boolean(question?.result))) / round.questions.length * 100}%"></span></div></div>
-          <div class="round-score" title="Correct without hints" aria-label="${round.correct} out of ${round.questions.length} correct without hints">${round.correct} / ${round.questions.length} <small>correct</small></div>
+          <div class="round-score" title="Correct on the first try without hints" aria-label="${round.correct} out of ${round.questions.length} correct on the first try without hints">${round.correct} / ${round.questions.length} <small>correct</small></div>
         </div>` : ""}
       </header>
       ${question ? questionMarkup(question) : roundMarkup()}
@@ -453,14 +486,20 @@ function renderPlay() {
   });
   screen.querySelector("#skip")?.addEventListener("click", () => answer(null));
   screen.querySelector("#hint")?.addEventListener("click", showHint);
+  screen.querySelector("#next-question")?.addEventListener("click", () => nextQuestion(question));
+  screen.querySelector("#review-round-misses")?.addEventListener("click", () => {
+    state.review = true;
+    startRound(round.missed);
+    screen.querySelector("#question-title")?.focus({ preventScroll: true });
+  });
   screen.querySelector("#restart")?.addEventListener("click", () => {
     state.review = false;
     startRound();
     screen.querySelector("#question-title")?.focus({ preventScroll: true });
   });
   if (!question) return;
-  if (question.kind === "map") mountPlayMap(question);
   syncQuestionTimer(settings.current().timed);
+  if (question.kind === "map") mountPlayMap(question);
   scheduleAutoAdvance();
   for (const option of screen.querySelectorAll("[data-option]")) {
     option.addEventListener("click", () => answer(option.dataset.option));
@@ -468,9 +507,10 @@ function renderPlay() {
   const flatButton = screen.querySelector("#flat-flag");
   flatButton?.addEventListener("click", () => {
     const flat = screen.querySelector(".flat-flag");
-    flat.hidden = !flat.hidden;
-    flatButton.setAttribute("aria-expanded", String(!flat.hidden));
-    flatButton.textContent = flat.hidden ? "Show flat flag" : "Hide flat flag";
+    question.flatFlag = !question.flatFlag;
+    flat.hidden = !question.flatFlag;
+    flatButton.setAttribute("aria-expanded", String(question.flatFlag));
+    flatButton.textContent = question.flatFlag ? "Hide flat flag" : "Show flat flag";
   });
 }
 
@@ -485,6 +525,7 @@ function questionMarkup(question) {
     ${isMap ? launchMarkup(question, country) : flagMarkup(question)}
     ${question.result ? feedback(question) : `<div class="quiz-actions">
       <button class="subtle" type="button" id="skip">Skip</button>
+      ${question.attempt ? attemptFeedback(question.attempt) : ""}
       <button class="secondary" type="button" id="hint" ${question.hinted ? "disabled" : ""}>${icon("bulb", 19)} ${question.hinted ? "Hint shown" : "Hint"}</button>
     </div>`}
   </div>`;
@@ -536,16 +577,15 @@ function launchMarkup(question, country) {
       <p class="launch-status" id="launch-status" role="status">${resolved ? (question.result.correct ? "Home!" : "Try another") : direct ? "Pick a country" : launchInstruction}</p>
     </div>
     <div class="launch-cancel-zone" data-cancel-drop hidden aria-hidden="true">
-      ${icon("close", 20)}
-      <strong>Release here to cancel</strong>
-      <span><kbd>Esc</kbd> also cancels</span>
+      ${icon("close", 23)}
+      <span class="launch-cancel-label"><strong>Release in ring to cancel</strong><small><kbd>Esc</kbd> also cancels</small></span>
     </div>
     <svg class="launch-overlay" aria-hidden="true"></svg>
   </div>`;
 }
 
 function globeInstructions(direct) {
-  const aim = direct ? "Click or tap a country to select it." : "Pull back the ball and release to launch. Release in the cancel area or press Escape to cancel a mouse pull. Select the ball and then the country to launch with two taps or clicks.";
+  const aim = direct ? "Click or tap a country to select it." : "Pull back the ball and release to launch. Return the ball to the slingshot and release, press Escape, or right-click to cancel a mouse pull. Select the ball and then the country to launch with two taps or clicks.";
   return `Interactive globe. Drag or scroll to spin. Pinch, use the zoom buttons, or press plus and minus to zoom. ${aim} Use the arrow keys and Enter to select at the crosshair.`;
 }
 
@@ -599,7 +639,7 @@ function mountPlayMap(question) {
     enabled: !result,
     selection: {
       target: question.id,
-      correct: result ? question.id : null,
+      correct: result?.correct || result?.reveal ? question.id : null,
       wrong: result?.id,
       hint: question.hinted ? country.id : null
     }
@@ -612,11 +652,12 @@ function mountPlayMap(question) {
     } else if (result.miss) map.showMiss(result.miss, result.aimView);
     else {
       map.restoreAimView(result.aimView);
-      map.reveal(country.id);
+      if (result.reveal) map.reveal(country.id);
     }
-    map.flush();
-    return;
   }
+  // Paint the new canvas before the question swap reaches the screen.
+  map.flush();
+  if (result) return;
 
   const notice = screen.querySelector("#launch-status");
   const actions = [...screen.querySelectorAll("#skip, #hint, #play-mode, #play-region")];
@@ -626,9 +667,9 @@ function mountPlayMap(question) {
     overlay: screen.querySelector(".launch-overlay"),
     canAim: (x, y) => map.canAim(x, y),
     impactOutline: id => map.countryOutline(id),
-    onAim(x, y) {
+    onAim(x, y, pointerX, pointerY) {
       if (x === null) map.setAimHighlight(null);
-      else map.setAimHighlight(map.hitTest(x, y), x, y);
+      else map.setAimHighlight(map.hitTest(x, y), x, y, pointerX, pointerY);
     },
     onCancelAim() { map.restoreAimView(); },
     resolveTarget({ x, y }) {
@@ -660,10 +701,9 @@ function mountPlayMap(question) {
         palette: correct ? map.flagPaintColors(country.id) : undefined
       };
     },
-    onPull(pointerType) { if (pointerType === "mouse") playSound("pull"); },
-    onLaunch() { playSound("launch"); },
+    onLaunch() { playGameSound("launch"); },
     onImpact(result) {
-      playSound(result.correct ? "hit" : "miss");
+      playGameSound(result.correct ? "hit" : "miss");
       if (result.correct) {
         const duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 185;
         map.showFlag(country.id, result.impact, duration);
@@ -683,17 +723,25 @@ function formatDistance(km, unit) {
   return value > 0 && value < 1 ? `Under 1 ${unit}` : `${numbers.format(Math.round(value))} ${unit}`;
 }
 
+function attemptFeedback({ km, timedOut }) {
+  const message = timedOut ? "Time’s up. Keep guessing."
+    : km === undefined ? "Try another answer."
+    : `<strong data-distance-km="${km}">${formatDistance(km, settings.current().unit)}</strong> away. Try again.`;
+  return `<div class="attempt-feedback" role="status" tabindex="-1">${message}</div>`;
+}
+
 function flagMarkup(question) {
   return `<div class="flag-stage">
     <div class="flag-display">
       ${countryball(question.id, "featured-ball")}
-      <img class="flat-flag" id="flat-flag-image" src="${flagUrl(question.id)}" alt="Same flag shown as a rectangle" hidden>
-      <button class="subtle flat-toggle" type="button" id="flat-flag" aria-controls="flat-flag-image" aria-expanded="false">Show flat flag</button>
+      <img class="flat-flag" id="flat-flag-image" src="${flagUrl(question.id)}" alt="Same flag shown as a rectangle" ${question.flatFlag ? "" : "hidden"}>
+      <button class="subtle flat-toggle" type="button" id="flat-flag" aria-controls="flat-flag-image" aria-expanded="${Boolean(question.flatFlag)}">${question.flatFlag ? "Hide flat flag" : "Show flat flag"}</button>
     </div>
     <div class="flag-answers">${question.options.map(option => {
-      const className = question.result && option.id === question.id ? "correct"
-        : question.result && option.id === question.result.id ? "wrong" : "";
-      return `<button type="button" class="flag-option ${className}" data-option="${option.id}" ${question.result || question.hidden?.has(option.id) ? "disabled" : ""} ${question.hidden?.has(option.id) ? "hidden" : ""}>
+      const rejected = question.rejected?.has(option.id);
+      const className = (question.result?.correct || question.result?.reveal) && option.id === question.id ? "correct"
+        : rejected || option.id === question.result?.id ? "wrong" : "";
+      return `<button type="button" class="flag-option ${className}" data-option="${option.id}" ${question.result || rejected || question.hidden?.has(option.id) ? "disabled" : ""} ${question.hidden?.has(option.id) ? "hidden" : ""}>
         ${escape(option.name)}${className ? icon(className === "correct" ? "check" : "close", 19) : ""}</button>`;
     }).join("")}</div>
   </div>`;
@@ -701,14 +749,15 @@ function flagMarkup(question) {
 
 function feedback(question) {
   const country = byId.get(question.id);
-  const { correct, id, shot, timedOut, miss, assisted } = question.result;
+  const { correct, id, shot, timedOut, miss, assisted, reveal } = question.result;
   const heading = correct ? (assisted ? "Solved with a hint" : shot ? "Right on target!" : "You got it!") : timedOut ? "Time’s up" : id ? `You picked ${byId.get(id).name}.` : shot ? "Missed the country." : "Skipped for review.";
-  const message = correct ? country.name : `The answer is ${country.name}.`;
+  const message = correct ? country.name : reveal ? `The answer is ${country.name}.` : "You can review it after the round.";
   return `<div class="quiz-actions result ${correct ? "result-right" : "result-wrong"}">
     <div class="result-message" role="status" tabindex="-1">
       <span class="result-icon">${icon(correct ? "check" : "pin", 19)}</span>
       <div><strong>${escape(heading)}</strong><small>${escape(message)}${miss ? ` <span data-distance-km="${miss.km}">${formatDistance(miss.km, settings.current().unit)}</span> away.` : ""}</small></div>
     </div>
+    <button class="primary" type="button" id="next-question" ${settings.current().autoAdvance ? "hidden" : ""}>${round.index + 1 === round.questions.length ? "See results" : "Next question"}</button>
   </div>`;
 }
 
@@ -719,7 +768,8 @@ function roundMarkup() {
   return `<div class="empty-panel">
     <span class="round-trophy">${icon(played ? "award" : "book", 39)}</span>
     <h3 id="question-title" tabindex="-1">${played ? "Round complete!" : escape(emptyTitle)}</h3>
-    <p>${played ? `${round.correct} / ${played} correct without hints.` : "Missed questions appear here for extra practice."}</p>
+    <p>${played ? `${round.correct} / ${played} correct on the first try without hints.` : "Missed questions appear here for extra practice."}</p>
+    ${round.missed.size ? `<button class="primary" type="button" id="review-round-misses">Review misses (${round.missed.size})</button>` : ""}
     <button class="primary" type="button" id="restart">${restartLabel}</button>
   </div>`;
 }
