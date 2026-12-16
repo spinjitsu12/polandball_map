@@ -16,13 +16,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Publish the web game
+  package:
+    name: Package the web game
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      PAGES_ARTIFACT: github-pages-${{ github.run_attempt }}
+    outputs:
+      artifact_name: ${{ env.PAGES_ARTIFACT }}
     steps:
       - name: Check out the game
         uses: actions/checkout@v6
@@ -37,7 +38,19 @@ jobs:
       - name: Upload the browser game
         uses: actions/upload-pages-artifact@v5
         with:
+          name: ${{ env.PAGES_ARTIFACT }}
           path: public
+
+  deploy:
+    name: Publish the web game
+    needs: package
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy the browser game
         id: deployment
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ needs.package.outputs.artifact_name }}
