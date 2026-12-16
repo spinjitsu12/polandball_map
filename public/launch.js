@@ -136,6 +136,8 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
   let aimY;
   let aimPointerX;
   let aimPointerY;
+  let guideReady;
+  let bandOpacity;
   const aimCurve = {};
   const sample = {};
   const held = {};
@@ -162,7 +164,6 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     const forkMatrix = fork?.getScreenCTM();
     const ballX = ball.left + ball.width / 2;
     const ballY = ball.top + ball.height / 2;
-    overlay.setAttribute("viewBox", `0 0 ${Math.max(1, layer.width)} ${Math.max(1, layer.height)}`);
     layout = {
       left: layer.left,
       top: layer.top,
@@ -181,6 +182,8 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
       viewportWidth: document.documentElement.clientWidth,
       viewportHeight: document.documentElement.clientHeight
     };
+    const viewBox = `0 0 ${Math.max(1, layer.width)} ${Math.max(1, layer.height)}`;
+    if (overlay.getAttribute("viewBox") !== viewBox) overlay.setAttribute("viewBox", viewBox);
     if (layout.cancelRadius) positionCancelDrop();
     layoutDirty = false;
   }
@@ -229,17 +232,29 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     const right = clamp(layout.viewportWidth - pointer.originX - 4, 8, maximumPull);
     const down = clamp(layout.viewportHeight - pointer.originY - 4, 8, maximumPull);
     const up = clamp(pointer.originY - 4, 8, maximumPull);
+    pointer.fromX = layout.ballX + clamp(dx, -left, right);
+    pointer.fromY = layout.ballY + clamp(dy, -up, down);
+
+    if (layout.ballY >= visibleTop && layout.ballY < visibleBottom) {
+      const active = 1 - pointer.threshold / Math.max(Math.hypot(dx, dy), pointer.threshold);
+      const xRange = dx < 0 ? left : right;
+      const yRange = dy < 0 ? up : down;
+      const aimX = clamp(Math.abs(dx) * active / (xRange - pointer.threshold), 0, 1);
+      const aimY = clamp(Math.abs(dy) * active / (yRange - pointer.threshold), 0, 1);
+      pointer.targetX = mix(layout.ballX, dx < 0 ? visibleRight - 2 : visibleLeft + 2, aimX);
+      pointer.targetY = mix(layout.ballY, dy < 0 ? visibleBottom - 2 : visibleTop + 2, aimY);
+      return;
+    }
+
     const gainX = dx >= 0
       ? Math.max(3.25, (layout.ballX - visibleLeft + 3) / right)
       : Math.max(3.25, (visibleRight - layout.ballX + 3) / left);
     const gainY = dy >= 0
       ? Math.max(4.5, (layout.ballY - visibleTop + 3) / down)
       : Math.max(4.5, (visibleBottom - layout.ballY + 3) / up);
-    pointer.fromX = layout.ballX + clamp(dx, -left, right);
-    pointer.fromY = layout.ballY + clamp(dy, -up, down);
     pointer.targetX = layout.ballX - clamp(dx, -left, right) * gainX;
     pointer.targetY = layout.ballY - clamp(dy, -up, down) * gainY;
-    if (dy >= 0 && (layout.ballY - visibleBottom) / gainY < pointer.threshold) {
+    if (dy >= 0 && layout.ballY >= visibleBottom && (layout.ballY - visibleBottom) / gainY < pointer.threshold) {
       // A short screen needs the full map range after the tap/drag threshold.
       const travel = (clamp(dy, 0, down) - pointer.threshold) / (down - pointer.threshold);
       pointer.targetY = visibleBottom - travel * (visibleBottom - visibleTop + 3);
@@ -301,7 +316,10 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     const geometry = `M${leftForkX - left},${leftForkY - top} L${x - left},${y - top} ${rightForkX - left},${rightForkY - top}`;
     band.setAttribute("d", geometry);
     glint.setAttribute("d", geometry);
-    elastic.setAttribute("opacity", opacity);
+    if (opacity !== bandOpacity) {
+      bandOpacity = opacity;
+      elastic.setAttribute("opacity", opacity);
+    }
     elastic.removeAttribute("display");
   }
 
@@ -397,13 +415,16 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     line.setAttribute("d", `M${path.fromX - left},${path.fromY - top} C${path.firstX - left},${path.firstY - top} ${path.secondX - left},${path.secondY - top} ${path.x - left},${path.y - top}`);
     reticle.setAttribute("cx", path.x - left);
     reticle.setAttribute("cy", path.y - top);
-    reticle.setAttribute("data-ready", String(ready));
+    if (ready !== guideReady) {
+      guideReady = ready;
+      reticle.setAttribute("data-ready", String(ready));
+      guide.setAttribute("opacity", ready ? "1" : ".48");
+    }
     if (drag.type === "mouse") {
       aimPoint.setAttribute("cx", path.x - left);
       aimPoint.setAttribute("cy", path.y - top);
       aimPoint.removeAttribute("display");
     } else aimPoint.setAttribute("display", "none");
-    guide.setAttribute("opacity", ready ? "1" : ".48");
     guide.removeAttribute("display");
     if (ready) reportAim(path.x, path.y);
     else reportAim(null);

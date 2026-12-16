@@ -1,4 +1,4 @@
-import { listenToTrackpad } from "./trackpad.js?v=0.8.1";
+import { listenToTrackpad } from "./trackpad.js?v=0.8.2";
 
 const svgNS = "http://www.w3.org/2000/svg";
 
@@ -60,10 +60,12 @@ export function mountMap(host, source, { bounds, onSelect }) {
   let width = host.clientWidth || 800;
   let height = host.clientHeight || 400;
   let lastScale;
+  let lastViewBox;
+  let viewport;
   let frame = null;
   let motion;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  const trackpad = new AbortController();
+  const events = new AbortController();
   const pointers = new Map();
   const resetView = () => bounds ? framed(bounds, world[2] / world[3]) : world;
   let view = resetView();
@@ -71,8 +73,8 @@ export function mountMap(host, source, { bounds, onSelect }) {
   const viewScale = () => Math.min(width / view[2], height / view[3]);
 
   function drawView(now = performance.now()) {
-    if (frame !== null) cancelAnimationFrame(frame);
     frame = null;
+    viewport = undefined;
     if (motion) {
       const progress = reducedMotion.matches ? 1 : clamp((now - motion.start) / 205, 0, 1);
       const ease = 1 - (1 - progress) ** 3;
@@ -80,7 +82,11 @@ export function mountMap(host, source, { bounds, onSelect }) {
       if (progress < 1) schedule();
       else motion = null;
     }
-    svg.setAttribute("viewBox", view.join(" "));
+    const viewBox = view.join(" ");
+    if (lastViewBox !== viewBox) {
+      svg.setAttribute("viewBox", viewBox);
+      lastViewBox = viewBox;
+    }
     const scale = viewScale();
     if (scale !== lastScale) {
       for (const { node, always } of markersById.values()) {
@@ -94,12 +100,25 @@ export function mountMap(host, source, { bounds, onSelect }) {
     if (frame === null) frame = requestAnimationFrame(drawView);
   }
 
+  function zoomViewport() {
+    if (!viewport) {
+      viewport = svg.getBoundingClientRect();
+      schedule();
+    }
+    return viewport;
+  }
+
+  function invalidateViewport() {
+    viewport = undefined;
+  }
+
   function moveView(next, animate = false) {
     const [left, top, width, height] = next;
     const [worldLeft, worldTop, worldWidth, worldHeight] = world;
     const x = width >= worldWidth ? worldLeft + (worldWidth - width) / 2 : clamp(left, worldLeft, worldLeft + worldWidth - width);
     const y = height >= worldHeight ? worldTop + (worldHeight - height) / 2 : clamp(top, worldTop, worldTop + worldHeight - height);
     const target = [x, y, width, height];
+    if (!motion && target.every((value, index) => value === view[index])) return;
     if (animate && !reducedMotion.matches) motion = { from: view, target, start: performance.now() };
     else {
       motion = null;
@@ -126,7 +145,7 @@ export function mountMap(host, source, { bounds, onSelect }) {
     const nextWidth = clamp(previousWidth * ratio, 4, world[2] * 1.22);
     const factor = nextWidth / previousWidth;
     const scale = viewScale();
-    const box = svg.getBoundingClientRect();
+    const box = zoomViewport();
     const insetX = box.left + (width - previousWidth * scale) / 2;
     const insetY = box.top + (height - previousHeight * scale) / 2;
     const x = (fromX - insetX) / scale;
@@ -146,7 +165,10 @@ export function mountMap(host, source, { bounds, onSelect }) {
   }
 
   function hitTest(pointerX, pointerY) {
-    if (frame !== null) drawView();
+    if (frame !== null) {
+      cancelAnimationFrame(frame);
+      drawView();
+    }
     const hit = document.elementsFromPoint(pointerX, pointerY)
       .find(node => svg.contains(node) && node.hasAttribute("data-country"));
     const hitId = hit?.dataset.country ?? null;
@@ -216,7 +238,7 @@ export function mountMap(host, source, { bounds, onSelect }) {
   svg.addEventListener("lostpointercapture", event => pointers.delete(event.pointerId));
 
   listenToTrackpad(svg, {
-    signal: trackpad.signal,
+    signal: events.signal,
     canMove: () => !pointers.size,
     pan,
     zoom(factor, x, y) { zoomAt(1 / factor, [x, y]); }
@@ -249,7 +271,9 @@ export function mountMap(host, source, { bounds, onSelect }) {
     });
   }
 
+  window.addEventListener("scroll", invalidateViewport, { capture: true, passive: true, signal: events.signal });
   const observer = new ResizeObserver(([entry]) => {
+    invalidateViewport();
     width = entry.contentRect.width || width;
     height = entry.contentRect.height || height;
     schedule();
@@ -258,7 +282,7 @@ export function mountMap(host, source, { bounds, onSelect }) {
   drawView();
   return {
     destroy() {
-      trackpad.abort();
+      events.abort();
       observer.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
     },

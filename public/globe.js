@@ -1,7 +1,7 @@
 import "./vendor/d3-array.min.js";
 import "./vendor/d3-geo.min.js";
-import { projectAtlas, unprojectAtlas } from "./distance.js?v=0.8.1";
-import { listenToTrackpad } from "./trackpad.js?v=0.8.1";
+import { earthRadiusKm, projectAtlas, unprojectAtlas } from "./distance.js?v=0.8.2";
+import { listenToTrackpad } from "./trackpad.js?v=0.8.2";
 
 const d3 = globalThis.d3;
 const sphere = { type: "Sphere" };
@@ -55,8 +55,11 @@ const zoomStep = 1.25;
 const aimDwellDelay = 400;
 const aimZoomRate = .00036;
 const aimReturnDuration = 280;
+const aimDriftLimit = 500 / earthRadiusKm;
 const turnSettleDelay = 105;
 const paintReuseThreshold = 80;
+const motionPixelBudget = 1_400_000;
+const viewportPadding = 12;
 const neighboringFlagGap = .065;
 const flagBoundsAxes = [
   [1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, -1, 0],
@@ -296,7 +299,7 @@ export function mountGlobe(host, atlas, {
   const canvas = document.createElement("canvas");
   canvas.className = "map-svg globe-canvas";
   canvas.setAttribute("aria-hidden", "true");
-  canvas.style.touchAction = "none";
+  canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
   host.prepend(canvas);
   const ctx = canvas.getContext("2d");
   const paper = desktop ? ctx.createPattern(atlasPaper(), "repeat") : null;
@@ -326,6 +329,7 @@ export function mountGlobe(host, atlas, {
   camera[2] = clamp(camera[2], minZoom, maxZoom);
   let lastCamera;
   let size;
+  let viewRadius = Math.PI / 2;
   let viewport;
   let turnSettle;
   let frame = null;
@@ -359,7 +363,14 @@ export function mountGlobe(host, atlas, {
   }
 
   function configure() {
-    projection.rotate([-camera[0], -camera[1]]).scale(size.radius * camera[2]).translate([size.x, size.y]);
+    const scale = size.radius * camera[2];
+    const nextViewRadius = Math.asin(Math.min(1, (size.corner + viewportPadding) / scale));
+    if (nextViewRadius !== viewRadius) {
+      viewRadius = nextViewRadius;
+      // At high zoom, clip geometry beyond the visible corners before projecting it.
+      projection.clipAngle(viewRadius / radians);
+    }
+    projection.rotate([-camera[0], -camera[1]]).scale(scale).translate([size.x, size.y]);
     paintOutlines.clear();
     changed = false;
   }
@@ -408,20 +419,26 @@ export function mountGlobe(host, atlas, {
     const width = Math.max(1, host.clientWidth || host.getBoundingClientRect().width);
     const height = Math.max(1, host.clientHeight || host.getBoundingClientRect().height);
     const ratio = Math.min(2.5, devicePixelRatio || 1);
-    const pixelWidth = Math.round(width * ratio);
-    const pixelHeight = Math.round(height * ratio);
-    if (canvas.width === pixelWidth && canvas.height === pixelHeight && size) return;
+    if (size?.width === width && size.height === height && size.ratio === ratio) return;
     stopAimZoom();
-    canvas.width = pixelWidth;
-    canvas.height = pixelHeight;
-    canvas.style.display = "block";
-    canvas.style.width = "100%";
-    canvas.style.height = "100%";
-    ctx.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
-    size = { width, height, x: width / 2, y: height / 2, radius: Math.min(width, height) * (desktop ? .452 : .473) };
+    const movingRatio = Math.min(ratio, 1.5, Math.max(.85, Math.sqrt(motionPixelBudget / (width * height))));
+    size = {
+      width, height, ratio, movingRatio, x: width / 2, y: height / 2,
+      corner: Math.hypot(width, height) / 2,
+      radius: Math.min(width, height) * (desktop ? .452 : .473)
+    };
     aimLayer?.setAttribute("viewBox", `0 0 ${width} ${height}`);
     changed = true;
     schedule();
+  }
+
+  function resizeBackingStore(ratio) {
+    const { width, height } = size;
+    const pixelWidth = Math.max(1, Math.round(width * ratio));
+    const pixelHeight = Math.max(1, Math.round(height * ratio));
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+    ctx.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
   }
 
   function trace(shape, fill, stroke, lineWidth = 1) {
@@ -620,9 +637,10 @@ export function mountGlobe(host, atlas, {
   }
 
   function paintGlobe(now) {
-    const { width, height, x, y, radius } = size;
+    const { width, height, x, y, radius, corner } = size;
     const r = radius * camera[2];
     const moving = pointers.size || motion || turnSettle !== undefined || aimDwell?.started !== undefined;
+    resizeBackingStore(moving ? size.movingRatio : size.ratio);
     const level = moving && camera[2] < 2.4 ? 1 : 0;
     if (outlineLevel !== level) {
       // Keep flag clipping aligned with the visible borders while the camera moves.
@@ -631,8 +649,6 @@ export function mountGlobe(host, atlas, {
     }
     const reusePaintOutlines = paints.size >= paintReuseThreshold;
     const palette = (desktop ? desktopPalettes : palettes)[document.documentElement.dataset.theme === "dark" ? "dark" : "light"];
-    const corner = Math.hypot(x, y);
-    const viewRadius = Math.asin(Math.min(1, (corner + 12) / r));
     const viewCenter = unitVector(camera);
     const inView = ({ cap }) => {
       const reach = viewRadius + cap.radius;
@@ -840,10 +856,13 @@ export function mountGlobe(host, atlas, {
   function startAimZoom() {
     aimDwell.timeout = undefined;
     if (locked || destroyed || media.matches || motion || pointers.size || camera[2] >= maxZoom) return;
+    const anchor = geographicAt(aimDwell.x, aimDwell.y);
+    if (!anchor) return;
     if (!aimView) {
       aimView = [...camera];
-      aimOrigin = [aimDwell.x, aimDwell.y];
+      aimOrigin = anchor;
     }
+    aimDwell.anchor = anchor;
     aimDwell.started = performance.now();
     aimDwell.fromZoom = camera[2];
     schedule();
@@ -863,8 +882,9 @@ export function mountGlobe(host, atlas, {
     if (scale !== camera[2]) {
       aimDwell.anchor ??= geographicAt(x, y);
       if (!aimDwell.anchor || !placeGeographic(aimDwell.anchor, localPoint(x, y), scale)) {
-        stopAimZoom();
-        return;
+        camera[2] = scale;
+        changed = true;
+        aimDwell.anchor = null;
       }
     }
     if (scale === maxZoom) stopAimZoom();
@@ -1089,27 +1109,29 @@ export function mountGlobe(host, atlas, {
       const pointerMoved = Number.isFinite(pointerX) && (pointerX !== aimPointerX || pointerY !== aimPointerY);
       aimPointerX = pointerX;
       aimPointerY = pointerY;
-      const driftLimit = clamp(size.height * .14, 44, 84);
-      if (aimView && aimOrigin && !motion && pointerMoved &&
-          Math.hypot(x - aimOrigin[0], y - aimOrigin[1]) > driftLimit) {
-        restoreAimView();
+      const aiming = enabled && !locked && Number.isFinite(x) && Number.isFinite(y);
+      if (aiming && aimView && aimOrigin && !motion && pointerMoved) {
+        const point = geographicAt(x, y);
+        if (point && d3.geoDistance(aimOrigin, point) > aimDriftLimit) restoreAimView();
       }
       const country = enabled && !locked ? model.countries.get(countryId) ?? null : null;
-      if (country !== aimedCountry) {
+      if (!aiming || (country !== aimedCountry && aimDwell?.started === undefined)) {
         stopAimZoom();
         aimDwell = undefined;
+      }
+      if (country !== aimedCountry) {
         aimedCountry = country;
         aimDirty = true;
         requestFrame();
       }
-      if (!country || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      if (!aiming) return;
       if (aimDwell) {
         if (aimDwell.x !== x || aimDwell.y !== y) {
           aimDwell.x = x;
           aimDwell.y = y;
           aimDwell.anchor = null;
         }
-      } else if (!media.matches && !pointers.size && !motion && !destroyed && camera[2] < maxZoom) {
+      } else if (country && !media.matches && !pointers.size && !motion && !destroyed && camera[2] < maxZoom) {
         aimDwell = { x, y, timeout: setTimeout(startAimZoom, aimDwellDelay) };
       }
     },

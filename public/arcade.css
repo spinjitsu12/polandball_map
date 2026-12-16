@@ -327,7 +327,7 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
 .arcade-map .launch-arena { position: absolute; inset: 0; }
 .arcade-map .map-stage {
   position: absolute;
-  inset: calc(var(--map-start, 165px) + var(--safe-top)) 0 calc(107px + var(--safe-bottom));
+  inset: 0;
   width: 100%;
   height: auto;
   border: 0;
@@ -341,7 +341,7 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
 .arcade-map .map-stage .zoom-controls {
   position: absolute;
   z-index: 3;
-  inset: auto var(--edge-right) 9px auto;
+  inset: auto var(--edge-right) calc(76px + var(--safe-bottom)) auto;
   grid-auto-flow: column;
   opacity: 0;
   pointer-events: none;
@@ -551,7 +551,6 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   .arcade-map .question-timer-value { font-size: 1.2rem; }
   .arcade-map .question-timer-track { width: 44px; height: 4px; }
   .arcade-map .launch-arena { position: relative; inset: auto; flex: 1; min-height: 0; }
-  .arcade-map .map-stage { inset-block-start: 0; }
 }
 @media (max-width: 485px) {
   .start-options { gap: 7px; }
@@ -581,8 +580,8 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   .arcade-hud { inset-block-start: calc(50px + var(--safe-top)); }
   body:is([data-play-state="intro"], [data-play-state="arena"]) .topbar-inner { height: calc(48px + var(--safe-top)); }
   .arcade-game .prompt { top: calc(93px + var(--safe-top)); }
-  .arcade-map { --map-start: 150px; --mobile-prompt-start: 93px; }
-  .arcade-map .map-stage { inset-block-end: calc(81px + var(--safe-bottom)); }
+  .arcade-map { --mobile-prompt-start: 93px; }
+  .arcade-map .map-stage .zoom-controls { bottom: calc(65px + var(--safe-bottom)); }
   .arcade-map .launch-deck { bottom: calc(12px + var(--safe-bottom)); }
   .arcade-map [data-controls="launch"] .launch-deck { bottom: calc(52px + var(--safe-bottom)); }
   .arcade-map .launch-cradle { height: 68px; }
@@ -690,13 +689,9 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
     background-size: auto, auto, 151px 137px, 101px 99px, 129px 111px, 160px 160px, auto;
   }
   .arcade-map .launch-arena[data-desktop="true"] {
-    --desk-field-top: clamp(52px, 6.6svh, 68px);
-    --desk-floor: clamp(152px, 27svh, 285px);
+    --desk-launch-height: clamp(152px, 27svh, 285px);
     --desk-cradle-height: clamp(62px, 9.6svh, 86px);
     --desk-launch-overlap: clamp(30px, 4.8svh, 44px);
-  }
-  .arcade-map [data-desktop="true"] .map-stage {
-    inset-block: calc(var(--desk-field-top) + var(--safe-top)) calc(var(--desk-floor) + var(--safe-bottom));
   }
   .arcade-map:has(.launch-arena[data-desktop="true"]) .arcade-hud #play-mode { width: clamp(153px, 13vw, 183px); }
   .arcade-map:has(.launch-arena[data-desktop="true"]) .arcade-hud #play-region { width: clamp(159px, 17vw, 225px); }
@@ -707,10 +702,10 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   .arcade-map:has(.launch-arena[data-desktop="true"]) .prompt h3 { font-size: clamp(2rem, 4.4vw, 4.25rem); }
   .arcade-map:has(.launch-arena[data-desktop="true"]) .prompt h3.long-country { font-size: clamp(1.65rem, 3.2vw, 3.25rem); }
   .arcade-map [data-desktop="true"] .launch-deck {
-    bottom: calc(var(--desk-floor) - var(--desk-cradle-height) + var(--desk-launch-overlap) + var(--safe-bottom));
+    bottom: calc(var(--desk-launch-height) - var(--desk-cradle-height) + var(--desk-launch-overlap) + var(--safe-bottom));
     grid-template-columns: minmax(0, 1fr) 104px minmax(0, 1fr);
     gap: clamp(10px, 1.7vw, 26px);
-    width: min(64vw, 548px);
+    width: min(calc(100% - var(--edge-left) - var(--edge-right)), calc(100svh + 220px));
     min-height: 0;
     padding: 0;
     pointer-events: none;
@@ -758,8 +753,8 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
     box-shadow: 2px 2px #172541;
     font: 1.1rem/1.05 var(--hand);
   }
-  .arcade-map [data-desktop="true"] .launch-label { justify-self: end; transform: rotate(-1deg); }
-  .arcade-map [data-desktop="true"] .launch-status { justify-self: start; text-align: left; transform: rotate(.8deg); }
+  .arcade-map [data-desktop="true"] .launch-label { justify-self: start; transform: rotate(-1deg); }
+  .arcade-map [data-desktop="true"] .launch-status { justify-self: end; text-align: left; transform: rotate(.8deg); }
   .arcade-map [data-desktop="true"] .launch-preview {
     stroke: #ffe3a2;
     filter: drop-shadow(0 1px 0 #172943);

@@ -1,6 +1,6 @@
 import { icon } from "./icons.js";
-import { chooseOption } from "./region-dialog.js?v=0.8.1";
-import { setSoundEnabled, setSoundVolume, soundEnabled } from "./sound.js?v=0.8.1";
+import { chooseOption } from "./region-dialog.js?v=0.8.2";
+import { setSoundEnabled, setSoundVolume, soundEnabled } from "./sound.js?v=0.8.2";
 
 const preferenceKey = "worldball-settings-v1";
 const defaults = { theme: "system", unit: "km", volume: 1, timed: true, controls: "launch", keepGuessing: true, autoAdvance: true };

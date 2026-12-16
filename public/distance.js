@@ -1,4 +1,4 @@
-const earthRadiusKm = 6371.0088;
+export const earthRadiusKm = 6371.0088;
 const halfPi = Math.PI / 2;
 const degrees = 180 / Math.PI;
 const projectionScale = 175;
