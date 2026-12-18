@@ -21,6 +21,7 @@ const openWaterLeewayKm = 20;
 const missedAnswerDelay = 2000;
 const launchInstruction = "Pull back to aim\nRelease to launch";
 const desktopLaunch = matchMedia("(hover: hover) and (pointer: fine)");
+const touchPrimary = matchMedia("(pointer: coarse)");
 const state = { started: false, startRegion: "", mode: "map", review: false, recall: false, region: "world", atlasRegion: "world", atlasQuery: "", atlasId: null };
 const modes = [
   { id: "map", name: "Globe Launch", symbol: "globe", description: "Find the country on the globe." },
@@ -95,8 +96,16 @@ function syncGameMusic() {
     !pickerOpen && !settings.isOpen() && !document.hidden);
 }
 
-function playGameSound(name) {
-  if (currentPage() === "play" && !pickerOpen && !settings.isOpen()) playSound(name);
+function playGameFeedback(name) {
+  if (currentPage() !== "play" || pickerOpen || settings.isOpen() || document.hidden) return;
+  playSound(name);
+  if ((name === "hit" || name === "miss") && touchPrimary.matches && settings.current().haptics && typeof navigator.vibrate === "function") {
+    try {
+      navigator.vibrate(name === "hit" ? 12 : 8);
+    } catch {
+      // The browser or device can disable vibration.
+    }
+  }
 }
 
 function regionName(region) {
@@ -187,7 +196,7 @@ function nextQuestion(question) {
   if (currentQuestion() !== question || !question?.result) return;
   round.index++;
   prepareQuestion();
-  if (!currentQuestion()) playGameSound("complete");
+  if (!currentQuestion()) playGameFeedback("complete");
   render();
   if (question.result.aimView && currentQuestion()?.kind === "map") {
     map.restoreAimView(question.result.aimView);
@@ -226,7 +235,7 @@ function answer(id, { shot = false, timedOut = false, miss = null } = {}) {
   if (correct || !missedBefore) recordAnswer(progress, question, correct, { assisted, retry: missedBefore });
   const advanceNow = correct && canAutoAdvance();
   const finishingRound = advanceNow && round.index === round.questions.length - 1;
-  if (question.kind === "flag" && id && !finishingRound) playGameSound(correct ? "correct" : "wrong");
+  if (question.kind === "flag" && id && !finishingRound) playGameFeedback(correct ? "correct" : "wrong");
   if (keepGuessing && !correct && (shot || id || timedOut)) {
     question.attempt = { km: miss?.km, timedOut };
     if (timedOut) question.clockExpired = true;
@@ -551,32 +560,26 @@ function questionMarkup(question) {
 }
 
 function slingshotArt(desktop) {
-  if (!desktop) return `<svg class="launch-fork launch-fork-mobile" width="76" height="62" viewBox="0 0 76 62" fill="none" aria-hidden="true">
-    <path d="M5 45c17 12 47 14 65 1M18 17c-1 13 5 27 17 34l-2 7 10 1 3-9c8-7 14-22 13-34" stroke="#322c40" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M18 17c-1 13 5 27 17 34l-2 7 10 1 3-9c8-7 14-22 13-34" stroke="#c57e43" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="m12 18 11-2m32 0 10 1" stroke="#ffedab" stroke-width="4" stroke-linecap="round"/>
-  </svg>`;
-
-  return `<svg class="launch-fork launch-fork-desktop" width="76" height="62" viewBox="0 0 76 62" fill="none" aria-hidden="true">
+  return `<svg class="launch-fork launch-fork-${desktop ? "desktop" : "mobile"}" width="76" height="62" viewBox="0 0 76 62" fill="none" aria-hidden="true">
     <defs>
       <linearGradient id="launch-wood" x1="10%" y1="0%" x2="90%" y2="85%">
-        <stop stop-color="#ffdd91"/><stop offset=".53" stop-color="#d17c49"/><stop offset="1" stop-color="#8b4639"/>
+        <stop stop-color="#e0c69a"/><stop offset=".53" stop-color="#b9946c"/><stop offset="1" stop-color="#876b51"/>
       </linearGradient>
     </defs>
     <path d="M10 12q5-8 13-3c-.8 10 1.4 17 9 24l6 4c10-6 16-15 17-27q6-5 13 0c.4 20-12 31-23 38l2 7q.4 5-6 5l-10-.5q-4-.4-3-5l1-7C15 39 8 26 10 12Z"
-      fill="url(#launch-wood)" stroke="#1c2338" stroke-width="3.5" stroke-linejoin="round"/>
+      fill="url(#launch-wood)" stroke="#273e3d" stroke-width="2.6" stroke-linejoin="round"/>
     <path d="M13 13c-2 10 3 23 14 29m30-17c-3 6-7 12-14 16m20-29c-.2 11-3 18-8 24"
-      stroke="#884739" stroke-opacity=".75" stroke-width="1.1" stroke-linecap="round"/>
+      stroke="#80654f" stroke-opacity=".66" stroke-width="1" stroke-linecap="round"/>
     <path d="M14 12c-.9 8 2 14 5 18m3 4 4 4m24-8c6-5 9-11 10-18m-4 23-4 5"
-      stroke="#ffe3a3" stroke-width="1.2" stroke-linecap="round"/>
+      stroke="#f3dfb8" stroke-width="1.1" stroke-opacity=".84" stroke-linecap="round"/>
     <path d="M29 46q7 2 16-.7l2 10q.6 5-7 5l-8-.4q-6-.1-4-5Z"
-      fill="#326576" stroke="#20283c" stroke-width="1.9" stroke-linejoin="round"/>
+      fill="#587d77" stroke="#273e3d" stroke-width="1.8" stroke-linejoin="round"/>
     <path d="m29 49 15-1.7m-15 5 16-1.5m-17 5 17-1.2m-15 4 13-.9"
-      stroke="#9accbe" stroke-opacity=".78" stroke-width="1.2" stroke-linecap="round"/>
-    <path class="launch-rest-band" d="M18 17q19 14 43 0" stroke="#563340" stroke-width="4.3" stroke-linecap="round"/>
+      stroke="#b4c9b3" stroke-opacity=".72" stroke-width="1.1" stroke-linecap="round"/>
+    <path class="launch-rest-band" d="M18 17q19 14 43 0" stroke="#a88b68" stroke-width="3.6" stroke-linecap="round"/>
     <path d="m11 14 13 1.5m31 .3 13-2m-56 4.8 11 1.3m32 .4 12-2"
-      stroke="#f6c778" stroke-width="2.5" stroke-linecap="round"/>
-    <circle cx="18" cy="17" r="1.6" fill="#fff3c9"/><circle cx="61" cy="17" r="1.6" fill="#fff3c9"/>
+      stroke="#d8c19a" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="18" cy="17" r="1.5" fill="#f4e7cc"/><circle cx="61" cy="17" r="1.5" fill="#f4e7cc"/>
   </svg>`;
 }
 
@@ -736,10 +739,10 @@ function mountPlayMap(question) {
         saveProgress(progress);
       }
       notice.textContent = idleStatus();
-      playGameSound("launch");
+      playGameFeedback("launch");
     },
     onImpact(result) {
-      playGameSound(result.correct ? "hit" : "miss");
+      playGameFeedback(result.correct ? "hit" : "miss");
       if (result.correct) {
         const duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 185;
         map.showFlag(country.id, result.impact, duration);

@@ -6,8 +6,8 @@ const splatDuration = 200;
 const reboundDuration = 385;
 const inkShape = "M-3-14Q1-22 5-14Q7-8 14-11Q23-13 17-5Q11-1 18 4Q26 12 16 11Q9 9 7 16Q4 24-2 16Q-6 8-12 13Q-21 19-19 9Q-17 4-22 2Q-30-3-19-6Q-11-6-13-13Q-17-21-7-17Z";
 const drops = [
-  [-29, -7, 2.7], [-24, -20, 1.9], [-12, -29, 3.1], [9, -31, 1.7], [23, -21, 2.6],
-  [34, -4, 2.15], [24, 12, 3.3], [13, 26, 1.75], [-11, 26, 2.2], [-29, 15, 2.85]
+  [-24, -6, 2], [-12, -23, 1.7], [19, -19, 2], [26, 6, 1.55],
+  [10, 22, 1.8], [-19, 16, 1.4]
 ];
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -83,33 +83,33 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
 
   const guide = svgElement("g", { display: "none" });
   const line = svgElement("path", {
-    class: "launch-preview", fill: "none", stroke: "var(--launch-ink, #172d63)", "stroke-width": "2.6",
-    "stroke-dasharray": "2 8", "stroke-linecap": "round", opacity: ".9"
+    class: "launch-preview", fill: "none", stroke: "var(--launch-ink, #f7eed9)", "stroke-width": "2.3",
+    "stroke-dasharray": "2 8", "stroke-linecap": "round", opacity: ".88"
   });
   const reticle = svgElement("circle", {
-    class: "launch-reticle", r: "9", fill: "#fff9eb", "fill-opacity": ".38",
-    stroke: "var(--launch-ink, #172d63)", "stroke-width": "2.4"
+    class: "launch-reticle", r: "9", fill: "#f7eed9", "fill-opacity": ".38",
+    stroke: "var(--launch-ink, #f7eed9)", "stroke-width": "2.1"
   });
   const aimPoint = svgElement("circle", {
-    class: "launch-reticle-point", r: "2", fill: "#fff9eb",
-    stroke: "var(--launch-ink, #172d63)", "stroke-width": "1.2", display: "none"
+    class: "launch-reticle-point", r: "2", fill: "#f7eed9",
+    stroke: "#203c42", "stroke-width": "1.1", display: "none"
   });
   guide.append(line, reticle, aimPoint);
 
   const elastic = svgElement("g", { class: "launch-elastic", display: "none", fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" });
-  const band = svgElement("path", { stroke: "var(--launch-band, #5c3549)", "stroke-width": 4.5 });
-  const glint = svgElement("path", { stroke: "#ffc785", "stroke-width": 1.25, opacity: .82 });
+  const band = svgElement("path", { stroke: "var(--launch-band, #c4a37b)", "stroke-width": 3.8 });
+  const glint = svgElement("path", { stroke: "#eddbb9", "stroke-width": 1, opacity: .72 });
   elastic.append(band, glint);
   const streak = svgElement("path", { class: "launch-streak", fill: "#fff9ea", display: "none" });
 
   const splash = svgElement("g", { class: "launch-splash", display: "none" });
-  const ring = svgElement("circle", { r: 12, fill: "none", stroke: "#fff9eb", "stroke-width": "2" });
-  const puddle = svgElement("path", { d: inkShape, fill: "var(--impact-primary, var(--launch-splash-ink, #4289fb))", stroke: "#fff8e7", "stroke-width": "1.5" });
+  const ring = svgElement("circle", { r: 12, fill: "none", stroke: "#f7eed9", "stroke-width": "1.6" });
+  const puddle = svgElement("path", { d: inkShape, fill: "var(--impact-primary, var(--launch-splash-ink, #b8dcce))", stroke: "#f7eed9", "stroke-width": "1.2" });
   const spray = svgElement("g", {});
   for (const [index, [cx, cy, r]] of drops.entries()) {
     spray.append(svgElement("circle", {
-      class: "launch-droplet", cx, cy, r, fill: index % 2 ? "var(--impact-secondary, var(--launch-splash-spark, #ffb764))" : "var(--impact-primary, var(--launch-splash-ink, #4289fb))",
-      stroke: "#fff8e7", "stroke-width": ".75"
+      class: "launch-droplet", cx, cy, r, fill: index % 2 ? "var(--impact-secondary, var(--launch-splash-spark, #dec08a))" : "var(--impact-primary, var(--launch-splash-ink, #b8dcce))",
+      stroke: "#f7eed9", "stroke-width": ".6"
     }));
   }
   splash.append(ring, spray, puddle);
@@ -434,7 +434,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
   }
 
   function drawStreak(time) {
-    const opacity = clamp((time - .1) * 4, 0, .82) * (1 - time ** 3);
+    const opacity = clamp((time - .1) * 3, 0, .48) * (1 - time ** 3);
     if (opacity <= 0) {
       streak.setAttribute("display", "none");
       return;
@@ -443,8 +443,8 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     const { dx, dy } = sample;
     const x = sample.x - left - dx * ballSize * .28;
     const y = sample.y - top - dy * ballSize * .28;
-    const length = ballSize * (1.08 + time * .49);
-    const halfWidth = ballSize * .1;
+    const length = ballSize * (.76 + time * .39);
+    const halfWidth = ballSize * .075;
     const endX = x - dx * length, endY = y - dy * length;
     const midX = mix(x, endX, .64), midY = mix(y, endY, .64);
     streak.setAttribute("d", `M${x - dy * halfWidth},${y + dx * halfWidth} Q${midX - dy * halfWidth * .48},${midY + dx * halfWidth * .48} ${endX},${endY} Q${midX + dy * halfWidth * .27},${midY - dx * halfWidth * .27} ${x + dy * halfWidth},${y - dx * halfWidth} Z`);
@@ -463,8 +463,8 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     }
     const lift = easeOut(clamp(time / .28, 0, 1));
     const contact = current.contact;
-    contact.width = mix(current.held.width, 1.23 - .19 * time ** 5, lift);
-    contact.height = mix(current.held.height, .87 - .04 * time, lift);
+    contact.width = mix(current.held.width, 1.15 - .10 * time ** 5, lift);
+    contact.height = mix(current.held.height, .91 - .05 * time, lift);
     contact.angle = current.held.angle + current.spin * (time * time * (3 - 2 * time));
     contact.axis = sample.angle;
     drawBall(sprite, sample.x, sample.y, contact.width, contact.height, contact.angle, contact.axis * lift);
@@ -494,16 +494,16 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     const t = clamp(elapsed / splatDuration, 0, 1);
     const squeeze = easeOut(Math.min(1, t * 6.1));
     const { contact } = shot;
-    const badgeScale = .25 + easeOut(Math.min(1, t * 3.2)) * 1.12 - t * .31;
+    const badgeScale = .25 + easeOut(Math.min(1, t * 3.2)) * .96 - t * .25;
     splash.setAttribute("transform", `translate(${shot.point.x - layout.left} ${shot.point.y - layout.top})`);
     puddle.setAttribute("transform", `scale(${badgeScale * (1.34 - t * .21)},${badgeScale * (.55 + t * .32)})`);
-    puddle.setAttribute("opacity", Math.max(0, 1 - t * 1.35));
+    puddle.setAttribute("opacity", Math.max(0, .8 - t * 1.1));
     spray.setAttribute("transform", `scale(${.2 + easeOut(t) * 1.22}) translate(0 ${t * t * 9})`);
-    spray.setAttribute("opacity", Math.max(0, 1 - t * 1.06));
+    spray.setAttribute("opacity", Math.max(0, .8 - t * 1.06));
     ring.setAttribute("transform", `scale(${.55 + t * 2.65})`);
-    ring.setAttribute("opacity", Math.max(0, .85 - t * 1.55));
-    drawBall(sprite, shot.point.x, shot.point.y, mix(contact.width, 1.62, squeeze),
-      mix(contact.height, .23, squeeze), mix(contact.angle, contact.angle * .2, squeeze), mix(contact.axis, 0, squeeze));
+    ring.setAttribute("opacity", Math.max(0, .72 - t * 1.25));
+    drawBall(sprite, shot.point.x, shot.point.y, mix(contact.width, 1.4, squeeze),
+      mix(contact.height, .38, squeeze), mix(contact.angle, contact.angle * .2, squeeze), mix(contact.axis, 0, squeeze));
     sprite.style.opacity = 1 - clamp((t - .035) * 4.5, 0, 1);
   }
 
@@ -558,9 +558,9 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
         const bounce = Math.sin(Math.min(1, t * 5.3) * Math.PI);
         const settle = easeOut(clamp(t * 4, 0, 1));
         sampleCurve(current.returning, progress, sample);
-        drawBall(sprite, sample.x, sample.y, mix(contact.width, 1, settle) + bounce * .24,
-          mix(contact.height, 1, settle) - bounce * .37,
-          contact.angle * (1 - progress) + current.spin * 1.7 * Math.sin(progress * Math.PI),
+        drawBall(sprite, sample.x, sample.y, mix(contact.width, 1, settle) + bounce * .16,
+          mix(contact.height, 1, settle) - bounce * .25,
+          contact.angle * (1 - progress) + current.spin * 1.2 * Math.sin(progress * Math.PI),
           mix(contact.axis, 0, settle));
         if (t === 1) {
           finish(current);
@@ -615,7 +615,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
       impactAt: null,
       held: initialPose,
       contact: {},
-      spin: (x < ballX ? -1 : 1) * clamp(36 + distance * .08, 47, 82),
+      spin: (x < ballX ? -1 : 1) * clamp(18 + distance * .055, 24, 48),
       bandRelease: pullDistance > 3 ? clamp(pullDistance / distance, .06, .22) : 0,
       outgoing: curveBetween(fromX, fromY, x, y, ballX, ballY),
       returning: {

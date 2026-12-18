@@ -3,7 +3,7 @@ import { chooseOption } from "./region-dialog.js?v=0.9.0";
 import { setMusicEnabled, setSoundEnabled, setSoundVolume, soundEnabled } from "./sound.js?v=0.9.0";
 
 const preferenceKey = "worldball-settings-v1";
-const defaults = { theme: "system", unit: "km", volume: 1, music: false, timed: true, controls: "launch", keepGuessing: true, autoAdvance: true };
+const defaults = { theme: "system", unit: "km", volume: 1, music: false, haptics: true, timed: true, controls: "launch", keepGuessing: true, autoAdvance: true };
 const themes = [
   { id: "system", name: "System" },
   { id: "light", name: "Light" },
@@ -54,6 +54,7 @@ function readPreferences() {
       unit: saved.unit === "mi" ? "mi" : defaults.unit,
       volume: Number.isFinite(saved.volume) ? Math.min(1, Math.max(0, saved.volume)) : defaults.volume,
       music: saved.music === true,
+      haptics: saved.haptics !== false,
       timed: saved.timed !== false,
       controls: globeControls.some(option => option.id === saved.controls) ? saved.controls : defaults.controls,
       keepGuessing: saved.keepGuessing !== false,
@@ -86,6 +87,8 @@ function pickerRow({ key, title }) {
 export function setupSettings({ trigger, onChange, onOpen, onClose }) {
   let preferences = readPreferences();
   const systemDark = matchMedia("(prefers-color-scheme: dark)");
+  const touchDevice = matchMedia("(pointer: coarse)");
+  const supportsHaptics = typeof navigator.vibrate === "function";
   const dialog = document.createElement("dialog");
   dialog.id = "worldball-settings";
   dialog.className = "settings-dialog";
@@ -115,6 +118,12 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
         <input class="settings-switch" id="settings-music" type="checkbox" role="switch">
       </label>
     </div>
+    <div class="settings-row" id="settings-haptics-row" ${touchDevice.matches ? "" : "hidden"}>
+      <label for="settings-haptics">Haptic feedback${supportsHaptics ? "" : '<small class="settings-haptic-note" id="settings-haptic-note">Unavailable in this browser</small>'}</label>
+      <label class="settings-switch-control" for="settings-haptics">
+        <input class="settings-switch" id="settings-haptics" type="checkbox" role="switch" ${supportsHaptics ? "" : 'disabled aria-describedby="settings-haptic-note"'}>
+      </label>
+    </div>
     <div class="settings-actions">
       <button class="settings-done primary" type="submit">Done</button>
     </div>
@@ -126,6 +135,8 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
   const volumeLabel = dialog.querySelector(".settings-volume-value");
   const sfx = dialog.querySelector("#settings-sfx");
   const music = dialog.querySelector("#settings-music");
+  const haptics = dialog.querySelector("#settings-haptics");
+  const hapticsRow = dialog.querySelector("#settings-haptics-row");
 
   function current() {
     return { ...preferences, sfx: soundEnabled() };
@@ -174,6 +185,8 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
     volume.value = Math.round(preferences.volume * 100);
     sfx.checked = soundEnabled();
     music.checked = preferences.music;
+    haptics.checked = supportsHaptics && preferences.haptics;
+    hapticsRow.hidden = !touchDevice.matches;
     showVolume();
     dialog.showModal();
     onOpen?.();
@@ -210,6 +223,7 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
   volume.addEventListener("change", updateVolume);
   sfx.addEventListener("change", () => update(preferences, sfx.checked));
   music.addEventListener("change", () => update({ ...preferences, music: music.checked }));
+  haptics.addEventListener("change", () => update({ ...preferences, haptics: haptics.checked }));
   systemDark.addEventListener("change", applyTheme);
   applyTheme();
   setSoundVolume(preferences.volume);

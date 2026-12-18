@@ -14,7 +14,7 @@ Regular rounds use the browser’s random number generator to draw a fresh order
 
 **Keep guessing** is on by default. In Globe Launch, a wrong guess shows the distance to the target and leaves its location hidden. If the timer expires, you can keep practicing that country untimed. Choose **Move to next question** to reveal each missed answer and see its dashed route. With automatic advance, that feedback stays for two seconds, and correct answers advance as soon as the hit animation finishes. In Settings, choose **Press Next** to control when you move on. After a hit without a hint, the flag stays painted for the rest of the round.
 
-Recall Practice puts due reviews first and shuffles countries within each priority group. The passport lets you review location and flag misses separately. In Settings, choose a 20-second timer or Untimed practice, change the globe controls or distance units, and adjust the theme, volume, sound effects, and optional background music. The music defaults to off and plays during active rounds. Your progress and preferences are saved in the current browser.
+Recall Practice puts due reviews first and shuffles countries within each priority group. The passport lets you review location and flag misses separately. In Settings, choose a 20-second timer or Untimed practice, change the globe controls or distance units, and adjust the theme, volume, sound effects, and optional ambient piano music. The music defaults to off and plays during active rounds. On touch devices with browser vibration support, a brief haptic pulse marks each globe impact and can be turned off in Settings. Your progress and preferences are saved in the current browser.
 
 From the repository root, start a local server with Python 3.
 
@@ -24,7 +24,7 @@ python3 scripts/serve.py
 
 Open [127.0.0.1:4187](http://127.0.0.1:4187).
 
-The game requests frames at the browser’s available refresh rate. While the globe moves it draws fewer pixels into a separate buffer, then restores full detail when it settles. The visible canvas stays the same size throughout the turn. Actual frame rate depends on the device, browser, and power settings.
+The game requests frames at the browser’s available refresh rate. The globe retains the same high-resolution canvas and geographic detail while turning or zooming. Actual frame rate depends on the device, browser, and power settings.
 
 ## Publish
 

@@ -1,13 +1,13 @@
 const preferenceKey = "worldball-sound-v1";
 const masterVolume = .65;
-const musicLevel = .18;
+const musicLevel = .36;
 const effects = {
-  launch: .82,
-  hit: 1,
-  miss: .65,
-  correct: .42,
-  wrong: .60,
-  complete: .55
+  launch: .66,
+  hit: .70,
+  miss: .58,
+  correct: .70,
+  wrong: .58,
+  complete: .70
 };
 
 let enabled = true;

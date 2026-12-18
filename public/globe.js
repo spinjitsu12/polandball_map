@@ -4,11 +4,13 @@ import { earthRadiusKm, projectAtlas, unprojectAtlas } from "./distance.js?v=0.9
 import { listenToTrackpad } from "./trackpad.js?v=0.9.0";
 
 const d3 = globalThis.d3;
-const sphere = { type: "Sphere" };
 const grid = d3.geoGraticule().step([20, 20])();
 const caches = new WeakMap();
 const flagImages = new Map();
 const flagPalettes = new Map();
+const flagRasters = new Map();
+let rasterPixels = 0;
+const rasterPixelBudget = 10_000_000;
 const orbitCentres = {
   Africa: [22, 4],
   Asia: [85, 29],
@@ -20,29 +22,14 @@ const orbitCentres = {
 
 const palettes = {
   light: {
-    water: ["#b8f1f2", "#83cede", "#5fa5ca"], grid: "#337f9e65", border: "#24344d",
-    context: "#b9c6a8", daylight: "#fff7cd44", shade: "#1d4b741e",
-    land: ["#e9ca91", "#d0badf", "#edb4b3", "#a9d3aa", "#f2c0a0", "#9dcacf"]
+    water: ["#bddbd0", "#83b7b6", "#578e9b", "#3b7182"], grid: "#315f6640", border: "#35575b",
+    context: "#cbd0bb", halo: "#8dbebc42", rim: "#315960", sun: "#f4f0d6c4",
+    land: ["#d9c49b", "#c2b9d2", "#ddb3b2", "#aec8ad", "#dfbe9f", "#a5c8c5"]
   },
   dark: {
-    water: ["#8bc9dc", "#608fb5", "#465b94"], grid: "#ddcdf35a", border: "#18152e",
-    context: "#88919b", daylight: "#f6d2d92f", shade: "#30186233",
-    land: ["#c8ad82", "#ad9ac8", "#c99ba7", "#90b59d", "#d1aa96", "#86aebf"]
-  }
-};
-
-const desktopPalettes = {
-  light: {
-    water: ["#d6ebd8", "#a0cec6", "#679faf", "#346884"], grid: "#326c8254", border: "#294851",
-    coast: "#eaf0ce99", context: "#cbd2b8", halo: "#98cbd759", rim: "#173d55", sun: "#fff2c8df",
-    daylight: "#fff5c945", shade: "#16324d5c",
-    land: ["#e9c784", "#c5b9d7", "#e9ac9a", "#a8caaa", "#e8b490", "#8ebdb9"]
-  },
-  dark: {
-    water: ["#b4dcd5", "#77b1bd", "#4a7c9e", "#2b4e75"], grid: "#bfd7ea44", border: "#26374d",
-    coast: "#eedcb47a", context: "#b2b9ac", halo: "#87b5f863", rim: "#142943", sun: "#ffe4a8d6",
-    daylight: "#ffe9ba38", shade: "#18264d6b",
-    land: ["#dcbb7e", "#b6a9d0", "#dea593", "#99bd9e", "#d8ad92", "#83afb8"]
+    water: ["#a3c8c1", "#6e9ea4", "#497b87", "#2b5365"], grid: "#c0dad447", border: "#29454d",
+    context: "#aebcaa", halo: "#80b3b143", rim: "#24454f", sun: "#d8ebd6b5",
+    land: ["#c8b186", "#ada4c5", "#cba1a4", "#97b59f", "#cbaa8b", "#8ab3b4"]
   }
 };
 
@@ -56,9 +43,7 @@ const aimDwellDelay = 400;
 const aimZoomRate = .00036;
 const aimReturnDuration = 280;
 const aimDriftLimit = 500 / earthRadiusKm;
-const turnSettleDelay = 180;
-const paintReuseThreshold = 80;
-const motionPixelBudget = 1_400_000;
+const maxCanvasPixels = 16_000_000;
 const viewportPadding = 12;
 const neighboringFlagGap = .065;
 const flagBoundsAxes = [
@@ -68,28 +53,6 @@ const flagBoundsAxes = [
 ];
 const radians = Math.PI / 180;
 const eased = fraction => 1 - (1 - fraction) ** 3;
-let paperGrain;
-
-function atlasPaper() {
-  if (paperGrain) return paperGrain;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 128;
-  const context = canvas.getContext("2d");
-  const grain = context.createImageData(canvas.width, canvas.height);
-  let seed = 57325;
-  for (let offset = 0; offset < grain.data.length; offset += 4) {
-    seed ^= seed << 13;
-    seed ^= seed >>> 17;
-    seed ^= seed << 5;
-    const tone = seed & 0x10000 ? 255 : 23;
-    grain.data[offset] = grain.data[offset + 1] = grain.data[offset + 2] = tone;
-    grain.data[offset + 3] = (seed >>> 24) % 17;
-  }
-  context.putImageData(grain, 0, 0);
-  paperGrain = canvas;
-  return canvas;
-}
-
 function sampleFlagColors(image) {
   if (!image.complete || !image.naturalWidth) return undefined;
   if (new URL(image.currentSrc || image.src).origin !== location.origin) return undefined;
@@ -128,57 +91,61 @@ function sampleFlagColors(image) {
   }
 }
 
-function signedRingArea(ring) {
-  const area = d3.geoArea({ type: "Polygon", coordinates: [ring] });
-  return area > 2 * Math.PI ? area - 4 * Math.PI : area;
+function flagRaster(image, pixelWidth, pixelHeight) {
+  const aspect = image.naturalWidth / image.naturalHeight;
+  const width = 2 ** Math.ceil(Math.log2(Math.max(32, pixelWidth, pixelHeight * aspect)));
+  const height = Math.ceil(width / aspect);
+  const pixels = width * height;
+  // Large flags keep their SVG artwork. Smaller ones can reuse a sharp raster across frames.
+  if (pixels > 1_000_000 || width > 2048 || height > 2048) return null;
+  const now = performance.now();
+  const cached = flagRasters.get(image);
+  if (cached?.raster.width >= width && cached.raster.height >= height) {
+    cached.used = now;
+    flagRasters.delete(image);
+    flagRasters.set(image, cached);
+    return cached.raster;
+  }
+  const cachedPixels = cached ? cached.raster.width * cached.raster.height : 0;
+  while (rasterPixels - cachedPixels + pixels > rasterPixelBudget && flagRasters.size) {
+    const [key, old] = flagRasters.entries().next().value;
+    // Never discard a recently drawn flag just to rebuild it on the next frame.
+    if (key === image || now - old.used < 500) return null;
+    flagRasters.delete(key);
+    rasterPixels -= old.raster.width * old.raster.height;
+  }
+  if (cached) {
+    flagRasters.delete(image);
+    rasterPixels -= cachedPixels;
+  }
+  const raster = document.createElement("canvas");
+  raster.width = width;
+  raster.height = height;
+  raster.getContext("2d").drawImage(image, 0, 0, width, height);
+  flagRasters.set(image, { raster, used: now });
+  rasterPixels += pixels;
+  return raster;
 }
 
 /** Natural Earth SVG winding is clockwise for exteriors in viewport space. */
 function convertPath(path) {
   const polygons = [];
-  const simplified = [];
   for (const segment of (path ?? "").split("M").slice(1)) {
     const raw = segment.slice(0, -1).split(" ").map(pair => pair.split(",").map(Number));
     const ring = [];
-    const coarse = [];
     let area = 0;
-    let last = raw[0];
     for (let index = 0; index < raw.length; index++) {
       const [x, y] = raw[index];
       const [nextX, nextY] = raw[(index + 1) % raw.length];
       area += x * nextY - y * nextX;
-      const point = unprojectAtlas({ x, y });
-      ring.push(point);
-      if (index === 0 || (x - last[0]) ** 2 + (y - last[1]) ** 2 >= 1.2 ** 2) {
-        coarse.push(point);
-        last = raw[index];
-      }
+      ring.push(unprojectAtlas({ x, y }));
     }
     if (ring.length < 3) continue;
     ring.push(ring[0]);
-    let retained = ring;
-    if (coarse.length >= 3 && coarse.length < raw.length) {
-      const candidate = [...coarse, coarse[0]];
-      // A reversed spherical ring fills its complement, even if the original ring is an island.
-      const areaRatio = signedRingArea(candidate) / signedRingArea(ring);
-      if (areaRatio >= .65 && areaRatio <= 1.35) retained = candidate;
-    }
-    if (area >= 0 || !polygons.length) {
-      polygons.push([ring]);
-      simplified.push([retained]);
-    } else {
-      polygons.at(-1).push(ring);
-      simplified.at(-1).push(retained);
-    }
+    if (area >= 0 || !polygons.length) polygons.push([ring]);
+    else polygons.at(-1).push(ring);
   }
-  return [
-    { type: "MultiPolygon", coordinates: polygons },
-    { type: "MultiPolygon", coordinates: simplified }
-  ];
-}
-
-function geometryCollection(geometries) {
-  return { type: "GeometryCollection", geometries };
+  return { type: "MultiPolygon", coordinates: polygons };
 }
 
 function unitVector([lng, lat]) {
@@ -206,9 +173,18 @@ function shapeCap(position, geometry) {
   return { radius, center, minimum: Math.cos(radius) - 1e-10 };
 }
 
+function polygonParts(geometry) {
+  return geometry.coordinates.map(coordinates => {
+    const polygon = { type: "Polygon", coordinates };
+    const rings = coordinates.map(ring => Float64Array.from(ring.flatMap(unitVector)));
+    const cap = shapeCap(d3.geoCentroid(polygon), { coordinates: [coordinates] });
+    return { polygon, rings, cap };
+  });
+}
+
 function shapeContains(shape, point, vector) {
   const { center, minimum } = shape.cap;
-  return dotProduct(center, vector) >= minimum && d3.geoContains(shape.geometry[0], point);
+  return dotProduct(center, vector) >= minimum && d3.geoContains(shape.geometry, point);
 }
 
 function flagBoundsSamples(polygons) {
@@ -227,12 +203,10 @@ function flagBoundsSamples(polygons) {
   return [...samples];
 }
 
-function flagSections([full, coarse]) {
+function flagSections(country) {
   // Nearby islands share artwork. Distant territories use their own copy of the flag.
   const groups = [];
-  for (const [index, polygon] of full.coordinates.entries()) {
-    const centre = d3.geoCentroid({ type: "Polygon", coordinates: polygon });
-    const cap = shapeCap(centre, { coordinates: [polygon] });
+  for (const [index, { cap }] of country.parts.entries()) {
     const part = { index, cap };
     const group = [part];
     for (let groupIndex = groups.length - 1; groupIndex >= 0; groupIndex--) {
@@ -245,10 +219,8 @@ function flagSections([full, coarse]) {
   }
   return groups.map(group => {
     const indices = group.map(({ index }) => index);
-    const geometry = [full, coarse].map(source => ({
-      type: "MultiPolygon", coordinates: indices.map(index => source.coordinates[index])
-    }));
-    return { geometry, samples: flagBoundsSamples(geometry[0].coordinates) };
+    const parts = indices.map(index => country.parts[index]);
+    return { parts, samples: flagBoundsSamples(parts.map(part => part.polygon.coordinates)) };
   });
 }
 
@@ -257,18 +229,19 @@ function prepareAtlas(atlas) {
   const countries = new Map(atlas.countries.map(entry => {
     const [x, y] = entry.anchor;
     const position = unprojectAtlas({ x, y });
-    const [full, coarse] = convertPath(entry.path);
+    const geometry = convertPath(entry.path);
     return [entry.id, {
       ...entry,
       position,
-      geometry: [full, d3.geoContains(coarse, position) ? coarse : full],
-      cap: shapeCap(position, full)
+      geometry,
+      parts: polygonParts(geometry),
+      cap: shapeCap(position, geometry)
     }];
   }));
   const byRegion = Object.keys(orbitCentres).map(region => [...countries.values()].filter(country => country.region === region));
   const contextLand = (atlas.context ?? []).filter(entry => entry.path).map(entry => {
     const geometry = convertPath(entry.path);
-    return { geometry, cap: shapeCap(d3.geoCentroid(geometry[0]), geometry[0]) };
+    return { geometry, parts: polygonParts(geometry), cap: shapeCap(d3.geoCentroid(geometry), geometry) };
   });
   const result = {
     countries,
@@ -299,26 +272,19 @@ export function mountGlobe(host, atlas, {
   const canvas = document.createElement("canvas");
   canvas.className = "map-svg globe-canvas";
   canvas.setAttribute("aria-hidden", "true");
-  canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
+  canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:none;will-change:transform";
   host.prepend(canvas);
-  const displayContext = canvas.getContext("2d");
-  const motionCanvas = document.createElement("canvas");
-  motionCanvas.className = "globe-motion-canvas";
-  motionCanvas.setAttribute("aria-hidden", "true");
-  motionCanvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;will-change:opacity";
-  const motionContext = motionCanvas.getContext("2d");
-  canvas.style.willChange = "opacity";
-  canvas.after(motionCanvas);
-  let ctx = displayContext;
-  let showingMotion = false;
-  const paper = desktop ? displayContext.createPattern(atlasPaper(), "repeat") : null;
+  const ctx = canvas.getContext("2d");
+  const backdrop = document.createElement("canvas");
+  const backdropContext = backdrop.getContext("2d");
+  let backdropKey, lastBackdropKey;
+  const flagPatterns = new WeakMap();
   const projection = d3.geoOrthographic().clipAngle(90).precision(.45);
   const path = d3.geoPath(projection, ctx);
   const svgPath = d3.geoPath(projection);
   const paintOutlines = new Map();
   let outline;
-  let outlineLevel = 0;
-  const outlinePath = d3.geoPath(projection, {
+  const outlineSink = {
     moveTo(x, y) {
       outline.shape.moveTo(x, y);
       extendOutline(x, y);
@@ -328,7 +294,8 @@ export function mountGlobe(host, atlas, {
       extendOutline(x, y);
     },
     closePath() { outline.shape.closePath(); }
-  });
+  };
+  const outlinePath = d3.geoPath(projection, outlineSink);
   const media = matchMedia("(prefers-reduced-motion: reduce)");
   const events = new AbortController();
   const listen = (node, event, handler, options) => node.addEventListener(event, handler, { ...options, signal: events.signal });
@@ -339,8 +306,8 @@ export function mountGlobe(host, atlas, {
   let lastCamera;
   let size;
   let viewRadius = Math.PI / 2;
+  let view;
   let viewport;
-  let turnSettle;
   let frame = null;
   let globeDirty = true;
   let aimDirty = false;
@@ -380,8 +347,65 @@ export function mountGlobe(host, atlas, {
       projection.clipAngle(viewRadius / radians);
     }
     projection.rotate([-camera[0], -camera[1]]).scale(scale).translate([size.x, size.y]);
+    const azimuth = camera[0] * radians;
+    const elevation = camera[1] * radians;
+    const sinX = Math.sin(azimuth), cosX = Math.cos(azimuth), sinY = Math.sin(elevation), cosY = Math.cos(elevation);
+    view = { radius: scale, center: [cosY * cosX, cosY * sinX, sinY], east: [-sinX, cosX, 0], north: [-sinY * cosX, -sinY * sinX, cosY] };
+    // Any great-circle edge shorter than this chord has under .2 CSS pixels of sagitta.
+    view.chordLimit = 8 * .2 / scale - 4 * (.2 / scale) ** 2;
+
     paintOutlines.clear();
     changed = false;
+  }
+
+  function capVisible(cap) {
+    const reach = viewRadius + cap.radius;
+    return reach >= Math.PI || dotProduct(view.center, cap.center) >= Math.cos(reach) - 1e-10;
+  }
+
+  function projectVertex(x, y, z, sink, method) {
+    const east = view.east, north = view.north;
+    sink[method](size.x + view.radius * (x * east[0] + y * east[1] + z * east[2]),
+      size.y - view.radius * (x * north[0] + y * north[1] + z * north[2]));
+  }
+
+  function appendArc(ax, ay, az, bx, by, bz, sink) {
+    const dx = bx - ax, dy = by - ay, dz = bz - az;
+    if (dx * dx + dy * dy + dz * dz > view.chordLimit) {
+      const x = ax + bx, y = ay + by, z = az + bz;
+      const length = Math.hypot(x, y, z);
+      if (length > 1e-9) {
+        const mx = x / length, my = y / length, mz = z / length;
+        appendArc(ax, ay, az, mx, my, mz, sink);
+        appendArc(mx, my, mz, bx, by, bz, sink);
+        return;
+      }
+    }
+    projectVertex(bx, by, bz, sink, "lineTo");
+  }
+
+  function appendPart(part, sink, clippedPath) {
+    const { cap, polygon, rings } = part;
+    if (!capVisible(cap)) return;
+    const interior = viewRadius - cap.radius;
+    if (interior < 0 || dotProduct(view.center, cap.center) < Math.cos(interior) + 1e-10) {
+      // The projection handles the horizon and other clipping for boundary-crossing polygons.
+      clippedPath(polygon);
+      return;
+    }
+    // Interior geometry needs no spherical clipping. Project the full precomputed vertices
+    // directly and preserve great-circle edges by subdividing only when visibly curved.
+    for (const ring of rings) {
+      projectVertex(ring[0], ring[1], ring[2], sink, "moveTo");
+      for (let index = 3; index < ring.length; index += 3) {
+        appendArc(ring[index - 3], ring[index - 2], ring[index - 1], ring[index], ring[index + 1], ring[index + 2], sink);
+      }
+      sink.closePath();
+    }
+  }
+
+  function appendParts(parts, sink, clippedPath) {
+    for (const part of parts) appendPart(part, sink, clippedPath);
   }
 
   function extendOutline(x, y) {
@@ -393,26 +417,14 @@ export function mountGlobe(host, atlas, {
 
   function outlineFor(country) {
     if (!paintOutlines.has(country.id)) {
-      const sections = country.flagSections.map(({ geometry, samples }) => {
+      const sections = country.flagSections.map(({ parts, samples }) => {
         outline = { shape: new Path2D(), samples, left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
-        outlinePath(geometry[outlineLevel]);
+        appendParts(parts, outlineSink, outlinePath);
         return outline;
       });
       paintOutlines.set(country.id, sections);
     }
     return paintOutlines.get(country.id);
-  }
-
-  function regionOutline(countries, level) {
-    const shape = new Path2D();
-    const unpainted = [];
-    for (const country of countries) {
-      if (paints.has(country.id)) {
-        for (const outline of outlineFor(country)) shape.addPath(outline.shape);
-      } else unpainted.push(country.geometry[level]);
-    }
-    if (unpainted.length) d3.geoPath(projection, shape)(geometryCollection(unpainted));
-    return shape;
   }
 
   function canvasViewport() {
@@ -427,12 +439,11 @@ export function mountGlobe(host, atlas, {
     invalidateViewport();
     const width = Math.max(1, host.clientWidth || host.getBoundingClientRect().width);
     const height = Math.max(1, host.clientHeight || host.getBoundingClientRect().height);
-    const ratio = Math.min(2.5, devicePixelRatio || 1);
+    const ratio = Math.min(devicePixelRatio || 1, Math.sqrt(maxCanvasPixels / (width * height)));
     if (size?.width === width && size.height === height && size.ratio === ratio) return;
     stopAimZoom();
-    const movingRatio = Math.min(ratio, 1.5, Math.max(.85, Math.sqrt(motionPixelBudget / (width * height))));
     size = {
-      width, height, ratio, movingRatio, x: width / 2, y: height / 2,
+      width, height, ratio, x: width / 2, y: height / 2,
       corner: Math.hypot(width, height) / 2,
       radius: Math.min(width, height) * (desktop ? .452 : .473)
     };
@@ -441,35 +452,13 @@ export function mountGlobe(host, atlas, {
     schedule();
   }
 
-  function resizeBackingStore(context, ratio) {
-    const { width, height } = size;
+  function preparePaintSurface() {
+    const { width, height, ratio } = size;
     const pixelWidth = Math.max(1, Math.round(width * ratio));
     const pixelHeight = Math.max(1, Math.round(height * ratio));
-    if (context.canvas.width !== pixelWidth) context.canvas.width = pixelWidth;
-    if (context.canvas.height !== pixelHeight) context.canvas.height = pixelHeight;
-    context.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
-  }
-
-  function preparePaintSurface(moving) {
-    // Each surface keeps its resolution through turns, avoiding resets on the visible layer.
-    const buffered = moving && size.movingRatio < size.ratio;
-    resizeBackingStore(displayContext, size.ratio);
-    if (motionContext && size.movingRatio < size.ratio) resizeBackingStore(motionContext, size.movingRatio);
-    const context = buffered && motionContext ? motionContext : displayContext;
-    if (ctx !== context) {
-      ctx = context;
-      path.context(ctx);
-    }
-  }
-
-  function presentPaintSurface() {
-    const preview = ctx === motionContext;
-    if (preview === showingMotion) return;
-    showingMotion = preview;
-    const appearing = preview ? motionCanvas : canvas;
-    const departing = preview ? canvas : motionCanvas;
-    appearing.style.opacity = "1";
-    departing.style.opacity = "0";
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+    ctx.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
   }
 
   function trace(shape, fill, stroke, lineWidth = 1) {
@@ -484,6 +473,16 @@ export function mountGlobe(host, atlas, {
       ctx.lineWidth = lineWidth;
       ctx.stroke();
     }
+  }
+
+  function traceLand(countries, fill, ink, width) {
+    ctx.beginPath();
+    for (const country of countries) appendParts(country.parts, ctx, path);
+    ctx.fillStyle = fill;
+    ctx.fill("evenodd");
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = width;
+    ctx.stroke();
   }
 
   function visible(position) {
@@ -540,6 +539,25 @@ export function mountGlobe(host, atlas, {
       y0 = Math.min(y0, y);
       y1 = Math.max(y1, y);
     }
+    const raster = image.complete && image.naturalWidth
+      ? flagRaster(image, (x1 - x0) * size.ratio, (y1 - y0) * size.ratio) : null;
+    if (raster && !source && spread >= 1) {
+      const pattern = flagPatterns.get(raster) ?? ctx.createPattern(raster, "no-repeat");
+      if (pattern) {
+        flagPatterns.set(raster, pattern);
+        pattern.setTransform(new DOMMatrix([(x1 - x0) / raster.width, 0, 0, (y1 - y0) / raster.height, x0, y0]));
+        if (image.src.endsWith("/np.svg")) {
+          ctx.fillStyle = "#ffe18f";
+          ctx.fill(shape, "evenodd");
+        }
+        ctx.fillStyle = pattern;
+        ctx.fill(shape, "evenodd");
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = clamp(Math.min(right - left, bottom - top) * .16, .32, .9);
+        ctx.stroke(shape);
+        return;
+      }
+    }
     ctx.save();
     ctx.clip(shape, "evenodd");
     if (source) {
@@ -559,7 +577,7 @@ export function mountGlobe(host, atlas, {
     }
     ctx.fillStyle = "#ffe18f";
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-    if (image.complete && image.naturalWidth) ctx.drawImage(image, x0, y0, x1 - x0, y1 - y0);
+    if (image.complete && image.naturalWidth) ctx.drawImage(raster ?? image, x0, y0, x1 - x0, y1 - y0);
     ctx.restore();
     if (spread >= 1) {
       ctx.strokeStyle = ink;
@@ -605,11 +623,11 @@ export function mountGlobe(host, atlas, {
       aimLayer.setAttribute("aria-hidden", "true");
       aimLayer.setAttribute("viewBox", `0 0 ${size.width} ${size.height}`);
       aimLayer.innerHTML = '<path fill="#fff" fill-opacity=".208" fill-rule="evenodd"/><ellipse fill="#fff" fill-opacity=".157" stroke="#fffdf6" stroke-opacity=".741" stroke-width="1.15"/>';
-      motionCanvas.after(aimLayer);
+      canvas.after(aimLayer);
     }
     aimLayer.style.display = "";
     const [silhouette, marker] = aimLayer.children;
-    silhouette.setAttribute("d", country.path ? svgPath(country.geometry[0]) ?? "" : "");
+    silhouette.setAttribute("d", country.path ? svgPath(country.geometry) ?? "" : "");
     const showMarker = (country.marker || !country.path) && visible(country.position);
     marker.style.display = showMarker ? "" : "none";
     if (showMarker) {
@@ -631,29 +649,21 @@ export function mountGlobe(host, atlas, {
     dot(destination, 4.4, "#f8dc76");
   }
 
-  function paintAtmosphere(x, y, r, palette) {
+  function paintAtmosphere(context, x, y, r, palette) {
     const feather = Math.min(27, r * .092);
-    const glow = ctx.createRadialGradient(x, y, r * .96, x, y, r + feather);
+    const glow = context.createRadialGradient(x, y, r * .96, x, y, r + feather);
     glow.addColorStop(0, palette.halo);
     glow.addColorStop(1, "transparent");
-    ctx.fillStyle = glow;
-    ctx.fillRect(x - r - feather, y - r - feather, 2 * (r + feather), 2 * (r + feather));
+    context.fillStyle = glow;
+    context.fillRect(x - r - feather, y - r - feather, 2 * (r + feather), 2 * (r + feather));
   }
 
   function paintRim(x, y, r, palette) {
     ctx.beginPath();
-    for (let index = 0; index <= 160; index++) {
-      const angle = index * Math.PI / 80;
-      const offset = Math.sin(angle * 9) * .65 + Math.cos(angle * 13) * .31;
-      const sx = x + Math.cos(angle) * (r + offset), sy = y + Math.sin(angle) * (r + offset);
-      if (index === 0) ctx.moveTo(sx, sy);
-      else ctx.lineTo(sx, sy);
-    }
-    ctx.closePath();
-    ctx.strokeStyle = desktop ? palette.rim : palette.border;
-    ctx.lineWidth = desktop ? 3 : 2.5;
+    ctx.arc(x, y, r, 0, 2 * Math.PI);
+    ctx.strokeStyle = palette.rim;
+    ctx.lineWidth = 1.8;
     ctx.stroke();
-    if (!desktop) return;
 
     const sunlight = ctx.createLinearGradient(x - r, y, x + r * .35, y - r);
     sunlight.addColorStop(0, "transparent");
@@ -661,88 +671,81 @@ export function mountGlobe(host, atlas, {
     sunlight.addColorStop(.68, palette.sun);
     sunlight.addColorStop(1, "transparent");
     ctx.beginPath();
-    ctx.arc(x, y, Math.max(.1, r - 2.6), Math.PI * .95, Math.PI * 1.64);
+    ctx.arc(x, y, Math.max(.1, r - 1.65), Math.PI * .95, Math.PI * 1.64);
     ctx.strokeStyle = sunlight;
-    ctx.lineWidth = 1.9;
+    ctx.lineWidth = 1.3;
     ctx.stroke();
   }
 
-  function paintGlobe(now) {
-    const { width, height, x, y, radius, corner } = size;
-    const r = radius * camera[2];
-    const moving = pointers.size || motion || turnSettle !== undefined || aimDwell?.started !== undefined;
-    preparePaintSurface(moving);
-    const level = moving && camera[2] < 2.4 ? 1 : 0;
-    if (outlineLevel !== level) {
-      // Keep flag clipping aligned with the visible borders while the camera moves.
-      outlineLevel = level;
-      paintOutlines.clear();
+  function fillDisc(context, x, y, radius, corner, fill) {
+    context.fillStyle = fill;
+    if (radius >= corner) context.fillRect(0, 0, size.width, size.height);
+    else {
+      context.beginPath();
+      context.arc(x, y, radius, 0, 2 * Math.PI);
+      context.fill();
     }
-    const reusePaintOutlines = paints.size >= paintReuseThreshold;
-    const palette = (desktop ? desktopPalettes : palettes)[document.documentElement.dataset.theme === "dark" ? "dark" : "light"];
-    const viewCenter = unitVector(camera);
-    const inView = ({ cap }) => {
-      const reach = viewRadius + cap.radius;
-      return reach >= Math.PI || dotProduct(viewCenter, cap.center) >= Math.cos(reach) - 1e-10;
-    };
+  }
 
-    ctx.clearRect(0, 0, width, height);
-    ctx.lineJoin = "round";
-    ctx.lineCap = "round";
-    if (desktop && r <= corner + 2) paintAtmosphere(x, y, r, palette);
-    const ocean = desktop
-      ? ctx.createRadialGradient(x - .38 * r, y - .46 * r, .04 * r, x - .12 * r, y - .14 * r, 1.08 * r)
-      : ctx.createRadialGradient(x - .33 * r, y - .43 * r, .06 * r, x, y, 1.12 * r);
+  function drawBackdrop(context, palette, r) {
+    const { width, height, x, y, corner } = size;
+    context.clearRect(0, 0, width, height);
+    if (r <= corner + 2) paintAtmosphere(context, x, y, r, palette);
+    const ocean = context.createRadialGradient(x - .38 * r, y - .46 * r, .04 * r, x - .12 * r, y - .14 * r, 1.08 * r);
     for (const [index, colour] of palette.water.entries()) ocean.addColorStop(index / (palette.water.length - 1), colour);
-    trace(sphere, ocean, null);
+    fillDisc(context, x, y, r, corner, ocean);
+  }
 
-    trace(grid, null, palette.grid, .85);
-    trace(geometryCollection(model.contextLand.filter(inView).map(shape => shape.geometry[level])), palette.context, palette.border, .66);
-    for (let index = 0; index < model.byRegion.length; index++) {
-      const countries = model.byRegion[index].filter(inView);
-      const edge = desktop ? palette.coast : palette.border;
-      const weight = desktop ? 2 : .81;
-      const shape = reusePaintOutlines ? regionOutline(countries, level) : null;
-      if (shape) {
-        ctx.fillStyle = palette.land[index];
-        ctx.fill(shape, "evenodd");
-        ctx.strokeStyle = edge;
-        ctx.lineWidth = weight;
-        ctx.stroke(shape);
-      } else {
-        trace(geometryCollection(countries.map(country => country.geometry[level])), palette.land[index], edge, weight);
-      }
-      if (desktop) {
-        ctx.strokeStyle = palette.border;
-        ctx.lineWidth = .92;
-        if (shape) ctx.stroke(shape);
-        else ctx.stroke();
-      }
+  function paintBackdrop(palette, r) {
+    const { width, height } = size;
+    const key = `${width}:${height}:${canvas.width}:${canvas.height}:${r}:${palette.water[0]}`;
+    if (key !== lastBackdropKey && key !== backdropKey) {
+      // A changing zoom needs fresh gradients anyway. Cache only once the radius repeats.
+      lastBackdropKey = key;
+      drawBackdrop(ctx, palette, r);
+      return;
     }
+    if (key !== backdropKey) {
+      backdropKey = key;
+      if (backdrop.width !== canvas.width) backdrop.width = canvas.width;
+      if (backdrop.height !== canvas.height) backdrop.height = canvas.height;
+      backdropContext.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+      drawBackdrop(backdropContext, palette, r);
+    }
+    ctx.globalCompositeOperation = "copy";
+    ctx.drawImage(backdrop, 0, 0, width, height);
+    ctx.globalCompositeOperation = "source-over";
+  }
 
-    const wash = desktop
-      ? ctx.createRadialGradient(x - .35 * r, y - .45 * r, .21 * r, x - .09 * r, y - .12 * r, 1.1 * r)
-      : ctx.createLinearGradient(x - r, y - r, x + r, y + r);
-    wash.addColorStop(0, palette.daylight);
-    wash.addColorStop(desktop ? .56 : .64, "transparent");
-    wash.addColorStop(1, palette.shade);
-    trace(sphere, wash, null);
-    if (paper) trace(sphere, paper, null);
+  function paintGlobe(now) {
+    const { x, y, radius, corner } = size;
+    const r = radius * camera[2];
+    preparePaintSurface();
+    const palette = palettes[document.documentElement.dataset.theme === "dark" ? "dark" : "light"];
+    const inView = ({ cap }) => capVisible(cap);
+
+    ctx.lineJoin = "bevel";
+    ctx.lineCap = "round";
+    paintBackdrop(palette, r);
+
+    trace(grid, null, palette.grid, .65);
+    traceLand(model.contextLand.filter(inView), palette.context, palette.border, .75);
+    for (let index = 0; index < model.byRegion.length; index++) {
+      const countries = model.byRegion[index].filter(country => inView(country) && (!paints.has(country.id) || paints.get(country.id).duration));
+      if (!countries.length) continue;
+      traceLand(countries, palette.land[index], palette.border, .78);
+    }
 
     const marked = selection.hint ?? selection.correct ?? selection.located;
     const revealed = model.countries.get(marked);
     if (revealed && !paints.has(marked) && inView(revealed)) {
-      trace(revealed.geometry[0], selection.hint ? "#ffebad8b" : null, "#fefaed", 1.9);
+      trace(revealed.geometry, selection.hint ? "#ffebad8b" : null, "#fefaed", 1.9);
       dot(revealed.position, 5.4, "#ffd169");
     }
     for (const country of model.markers) {
       if (!paints.has(country.id) && country.id !== marked) dot(country.position, camera[2] >= 1.5 ? 3 : 2.45, "#fff1c7");
     }
     if (paints.size) {
-      const azimuth = camera[0] * radians;
-      const elevation = camera[1] * radians;
-      const sinX = Math.sin(azimuth), cosX = Math.cos(azimuth), sinY = Math.sin(elevation);
-      const view = { radius: r, east: [-sinX, cosX, 0], north: [-sinY * cosX, -sinY * sinX, Math.cos(elevation)] };
       for (const paint of paints.values()) {
         if (inView(paint.country)) paintFlag(paint, now, view, palette.border);
       }
@@ -750,7 +753,6 @@ export function mountGlobe(host, atlas, {
     if (route) paintRoute();
 
     if (r <= corner + 2) paintRim(x, y, r, palette);
-    presentPaintSurface();
   }
 
   function render(now) {
@@ -847,14 +849,6 @@ export function mountGlobe(host, atlas, {
     camera[0] = longitude(camera[0] - dx * multiplier);
     camera[1] = clamp(camera[1] + dy * multiplier, -87, 87);
     changed = true;
-  }
-
-  function settleTurn() {
-    clearTimeout(turnSettle);
-    turnSettle = setTimeout(() => {
-      turnSettle = undefined;
-      schedule();
-    }, turnSettleDelay);
   }
 
   function placeGeographic([lon, lat], [x, y], scale) {
@@ -1025,7 +1019,7 @@ export function mountGlobe(host, atlas, {
       if (event.pointerType === "touch") onInteraction?.();
       choose(event.clientX, event.clientY);
     }
-    if (!pointers.size) schedule();
+    if (!pointers.size && changed) schedule();
   }
   listen(canvas, "pointerup", release);
   listen(canvas, "pointercancel", release);
@@ -1034,7 +1028,6 @@ export function mountGlobe(host, atlas, {
     signal: events.signal,
     canMove: () => !locked && !pointers.size,
     pan(dx, dy) {
-      settleTurn();
       motion = null;
       turn(-dx, -dy);
       onInteraction?.();
@@ -1046,7 +1039,6 @@ export function mountGlobe(host, atlas, {
       const anchor = geographicAt(x, y);
       stopAimZoom();
       aimView = undefined;
-      settleTurn();
       motion = null;
       if (!anchor || !placeGeographic(anchor, localPoint(x, y), scale)) {
         camera[2] = scale;
@@ -1063,7 +1055,6 @@ export function mountGlobe(host, atlas, {
     const step = steps[event.key];
     if (step) {
       motion = null;
-      settleTurn();
       turn(...step);
     } else if (event.key === "=" || event.key === "+") animateZoom(zoomStep);
     else if (event.key === "-") animateZoom(1 / zoomStep);
@@ -1100,13 +1091,11 @@ export function mountGlobe(host, atlas, {
       if (destroyed) return;
       destroyed = true;
       stopAimZoom();
-      clearTimeout(turnSettle);
       events.abort();
       resize.disconnect();
       theme.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
       canvas.remove();
-      motionCanvas.remove();
       aimLayer?.remove();
     },
     flush() {
@@ -1125,7 +1114,7 @@ export function mountGlobe(host, atlas, {
       const country = model.countries.get(countryId);
       if (!size || !country?.path) return null;
       if (changed) configure();
-      const d = svgPath(country.geometry[0]);
+      const d = svgPath(country.geometry);
       if (!d) return null;
       const { left: x, top: y, width, height } = canvasViewport();
       return { d, x, y, scaleX: width / size.width, scaleY: height / size.height };
@@ -1133,7 +1122,7 @@ export function mountGlobe(host, atlas, {
     hitTest,
     containsPoint(countryId, atlasPoint) {
       const country = model.countries.get(countryId);
-      return Boolean(country?.path && d3.geoContains(country.geometry[0], unprojectAtlas(atlasPoint)));
+      return Boolean(country?.path && d3.geoContains(country.geometry, unprojectAtlas(atlasPoint)));
     },
     flagPaintColors,
     getAimView: () => aimView,
@@ -1175,8 +1164,6 @@ export function mountGlobe(host, atlas, {
         aimDirty ||= Boolean(aimedCountry);
         aimedCountry = null;
         aimDwell = undefined;
-        clearTimeout(turnSettle);
-        turnSettle = undefined;
         motion = null;
         pointers.clear();
         schedule();
@@ -1196,7 +1183,7 @@ export function mountGlobe(host, atlas, {
     showFlag(countryId, atlasPoint, duration = 0) {
       const country = model.countries.get(countryId);
       if (!country) return;
-      country.flagSections ??= flagSections(country.geometry);
+      country.flagSections ??= flagSections(country);
       const origin = atlasPoint ? unprojectAtlas(atlasPoint) : null;
       const paint = { country, image: flagImage(countryId), impact: origin, duration: origin && !media.matches ? duration : 0, start: performance.now() };
       paints.set(countryId, paint);

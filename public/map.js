@@ -19,12 +19,12 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const zoomStep = 1.25;
 
 const colors = {
-  Africa: "#f4ce92",
-  Asia: "#c7b4ef",
-  Europe: "#f4b8c7",
-  "North America": "#a7d6c1",
-  Oceania: "#f7b6a3",
-  "South America": "#acccd9"
+  Africa: ["#d9c49b", "#c8b186"],
+  Asia: ["#c2b9d2", "#ada4c5"],
+  Europe: ["#ddb3b2", "#cba1a4"],
+  "North America": ["#aec8ad", "#97b59f"],
+  "South America": ["#dfbe9f", "#cbaa8b"],
+  Oceania: ["#a5c8c5", "#8ab3b4"]
 };
 
 export function mountMap(host, source, { bounds, onSelect }) {
@@ -43,7 +43,8 @@ export function mountMap(host, source, { bounds, onSelect }) {
   }
   for (const country of source.countries) {
     if (country.path) {
-      const path = element("path", { d: country.path, class: "country-path", "data-country": country.id, style: `--land:${colors[country.region] ?? "#d2dfeb"}` });
+      const [light, dark] = colors[country.region] ?? ["#c9d1b9", "#aab8a9"];
+      const path = element("path", { d: country.path, class: "country-path", "data-country": country.id, style: `--land:${light};--land-dark:${dark}` });
       pathsById.set(country.id, path);
       countries.append(path);
     }
