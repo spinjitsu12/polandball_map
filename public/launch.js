@@ -235,13 +235,19 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     pointer.fromY = layout.ballY + clamp(dy, -up, down);
 
     if (layout.ballY >= visibleTop && layout.ballY < visibleBottom) {
-      const active = 1 - pointer.threshold / Math.max(Math.hypot(dx, dy), pointer.threshold);
-      const xRange = dx < 0 ? left : right;
-      const yRange = dy < 0 ? up : down;
-      const aimX = clamp(Math.abs(dx) * active / (xRange - pointer.threshold), 0, 1);
-      const aimY = clamp(Math.abs(dy) * active / (yRange - pointer.threshold), 0, 1);
-      pointer.targetX = mix(layout.ballX, dx < 0 ? visibleRight - 2 : visibleLeft + 2, aimX);
-      pointer.targetY = mix(layout.ballY, dy < 0 ? visibleBottom - 2 : visibleTop + 2, aimY);
+      // Let the aim start close to the ball just beyond the cancel ring.
+      const originX = layout.cancelRadius ? layout.ballX : pointer.originX;
+      const originY = layout.cancelRadius ? layout.ballY : pointer.originY;
+      const pullX = pointer.x - originX;
+      const pullY = pointer.y - originY;
+      const deadZone = Math.max(pointer.threshold, layout.cancelRadius);
+      const active = 1 - deadZone / Math.max(Math.hypot(pullX, pullY), deadZone);
+      const xRange = clamp(pullX < 0 ? originX - 4 : layout.viewportWidth - originX - 4, 8, maximumPull);
+      const yRange = clamp(pullY < 0 ? originY - 4 : layout.viewportHeight - originY - 4, 8, maximumPull);
+      const aimX = clamp(Math.abs(pullX) * active / Math.max(1, xRange - deadZone), 0, 1);
+      const aimY = clamp(Math.abs(pullY) * active / Math.max(1, yRange - deadZone), 0, 1);
+      pointer.targetX = mix(layout.ballX, pullX < 0 ? visibleRight - 2 : visibleLeft + 2, aimX);
+      pointer.targetY = mix(layout.ballY, pullY < 0 ? visibleBottom - 2 : visibleTop + 2, aimY);
       return;
     }
 
@@ -330,9 +336,8 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     pose.angle = clamp(offsetX * .29, -23, 23);
   }
 
-  function mouseAtRest(pointer) {
-    return pointer.type === "mouse"
-      && Math.hypot(pointer.x - pointer.originX, pointer.y - pointer.originY) < pointer.threshold;
+  function atRest(pointer) {
+    return Math.hypot(pointer.x - pointer.originX, pointer.y - pointer.originY) < pointer.threshold;
   }
 
   function positionCancelDrop() {
@@ -344,16 +349,18 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     if (!cancelDrop) return;
     cancelDrop.hidden = !show;
     if (show) {
+      cancelDrop.dataset.input = drag.type === "mouse" ? "mouse" : "touch";
       layout.cancelRadius = cancelDrop.offsetWidth / 2;
       positionCancelDrop();
     } else {
       if (layout) layout.cancelRadius = 0;
       delete cancelDrop.dataset.hovered;
+      delete cancelDrop.dataset.input;
     }
   }
 
   function inCancelDrop(pointer) {
-    return pointer.type === "mouse" && pointer.moved && layout.cancelRadius > 0
+    return pointer.moved && layout.cancelRadius > 0
       && Math.hypot(pointer.x - layout.ballX, pointer.y - layout.ballY) <= layout.cancelRadius;
   }
 
@@ -395,7 +402,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
       return;
     }
     if (cancelDrop) delete cancelDrop.dataset.hovered;
-    if (mouseAtRest(drag)) {
+    if (atRest(drag)) {
       hideAim();
       return;
     }
@@ -656,7 +663,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
       drag.moved = true;
       setArmed(false);
       setState("pulling");
-      if (drag.type === "mouse") showCancelDrop(true);
+      showCancelDrop(true);
     }
   }
 
@@ -670,16 +677,16 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     track(event);
     const pointer = drag;
     if (layoutDirty) measure();
-    if (pointer.moved && (mouseAtRest(pointer) || inCancelDrop(pointer))) {
+    if (pointer.moved && (atRest(pointer) || inCancelDrop(pointer))) {
       cancelPull();
       return;
     }
+    if (pointer.moved) pullDestination(pointer);
     resetDrag(event.pointerId);
     if (!pointer.moved) {
       setArmed(!armed);
       return;
     }
-    pullDestination(pointer);
     launch(pointer.targetX, pointer.targetY, pointer.fromX, pointer.fromY, pointer.type);
   });
 
@@ -698,7 +705,7 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
   listen(tray, "pointercancel", cancelPointer);
   listen(tray, "lostpointercapture", cancelPointer);
   listen(window, "keydown", event => {
-    if (event.key !== "Escape" || drag?.type !== "mouse") return;
+    if (event.key !== "Escape" || !drag) return;
     event.preventDefault();
     cancelPull();
   });

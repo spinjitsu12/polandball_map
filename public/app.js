@@ -1,13 +1,13 @@
 import { icon } from "./icons.js";
-import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.8.4";
-import { mountMap } from "./map.js?v=0.8.4";
-import { mountGlobe } from "./globe.js?v=0.8.4";
-import { mountLauncher } from "./launch.js?v=0.8.4";
-import { playSound, stopSounds, unlockSound } from "./sound.js?v=0.8.4";
-import { setupSettings } from "./settings.js?v=0.8.4";
-import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.8.4";
-import { mountQuestionTimer } from "./question-timer.js?v=0.8.4";
-import { distanceToCountry } from "./distance.js?v=0.8.4";
+import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.8.5";
+import { mountMap } from "./map.js?v=0.8.5";
+import { mountGlobe } from "./globe.js?v=0.8.5";
+import { mountLauncher } from "./launch.js?v=0.8.5";
+import { playSound, stopSounds, unlockSound } from "./sound.js?v=0.8.5";
+import { setupSettings } from "./settings.js?v=0.8.5";
+import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.8.5";
+import { mountQuestionTimer } from "./question-timer.js?v=0.8.5";
+import { distanceToCountry } from "./distance.js?v=0.8.5";
 
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
@@ -594,7 +594,7 @@ function launchMarkup(question, country) {
 }
 
 function globeInstructions(direct) {
-  const aim = direct ? "Click or tap a country to select it." : "Pull back the ball and release to launch. Return the ball to the slingshot and release, press Escape, or right-click to cancel a mouse pull. Select the ball and then the country to launch with two taps or clicks.";
+  const aim = direct ? "Click or tap a country to select it." : "Pull back the ball and release to launch. Return to the ring around the slingshot and release to cancel. Escape and right-click also cancel. Select the ball and then the country to launch with two taps or clicks.";
   return `Interactive globe. Drag or scroll to spin. Pinch, use the zoom buttons, or press plus and minus to zoom. ${aim} Use the arrow keys and Enter to select at the crosshair.`;
 }
 

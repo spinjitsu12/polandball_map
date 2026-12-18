@@ -1,7 +1,7 @@
 import "./vendor/d3-array.min.js";
 import "./vendor/d3-geo.min.js";
-import { earthRadiusKm, projectAtlas, unprojectAtlas } from "./distance.js?v=0.8.4";
-import { listenToTrackpad } from "./trackpad.js?v=0.8.4";
+import { earthRadiusKm, projectAtlas, unprojectAtlas } from "./distance.js?v=0.8.5";
+import { listenToTrackpad } from "./trackpad.js?v=0.8.5";
 
 const d3 = globalThis.d3;
 const sphere = { type: "Sphere" };

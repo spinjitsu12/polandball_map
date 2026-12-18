@@ -650,6 +650,12 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
 }
 .arcade-map .launch-cancel-label strong { font: 1.02rem/1 var(--hand); }
 .arcade-map .launch-cancel-label small { font-size: .72rem; line-height: 1.12; }
+.arcade-map .launch-cancel-zone[data-input="touch"] { width: clamp(50px, 7.2svh, 64px); }
+.arcade-map .launch-cancel-zone[data-input="touch"] .launch-cancel-label {
+  top: auto;
+  bottom: calc(100% + 5px);
+}
+.arcade-map .launch-cancel-zone[data-input="touch"] .launch-cancel-label small { display: none; }
 .arcade-map .launch-cancel-zone kbd {
   padding: 1px 4px;
   font: inherit;
