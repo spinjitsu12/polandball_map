@@ -1,7 +1,7 @@
 import "./vendor/d3-array.min.js";
 import "./vendor/d3-geo.min.js";
-import { earthRadiusKm, projectAtlas, unprojectAtlas } from "./distance.js?v=0.9.0";
-import { listenToTrackpad } from "./trackpad.js?v=0.9.0";
+import { earthRadiusKm, projectAtlas, unprojectAtlas } from "./distance.js?v=0.10.0";
+import { listenToTrackpad } from "./trackpad.js?v=0.10.0";
 
 const d3 = globalThis.d3;
 const grid = d3.geoGraticule().step([20, 20])();

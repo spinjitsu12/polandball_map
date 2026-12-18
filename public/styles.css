@@ -10,7 +10,7 @@
   --blue:#39766d;
   --pale:#e3ede5;
   --hand:"Patrick Hand", cursive;
-  --grain:url("./paper.svg");
+  --grain:url("./paper.svg?v=0.10.0");
   color:var(--ink);
   font:16px/1.5 Inter,system-ui,sans-serif;
   background:#efeee6 var(--grain);
