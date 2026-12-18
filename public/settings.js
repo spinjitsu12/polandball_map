@@ -1,9 +1,9 @@
 import { icon } from "./icons.js";
-import { chooseOption } from "./region-dialog.js?v=0.8.5";
-import { setSoundEnabled, setSoundVolume, soundEnabled } from "./sound.js?v=0.8.5";
+import { chooseOption } from "./region-dialog.js?v=0.9.0";
+import { setMusicEnabled, setSoundEnabled, setSoundVolume, soundEnabled } from "./sound.js?v=0.9.0";
 
 const preferenceKey = "worldball-settings-v1";
-const defaults = { theme: "system", unit: "km", volume: 1, timed: true, controls: "launch", keepGuessing: true, autoAdvance: true };
+const defaults = { theme: "system", unit: "km", volume: 1, music: false, timed: true, controls: "launch", keepGuessing: true, autoAdvance: true };
 const themes = [
   { id: "system", name: "System" },
   { id: "light", name: "Light" },
@@ -53,6 +53,7 @@ function readPreferences() {
       theme: themes.some(option => option.id === saved.theme) ? saved.theme : defaults.theme,
       unit: saved.unit === "mi" ? "mi" : defaults.unit,
       volume: Number.isFinite(saved.volume) ? Math.min(1, Math.max(0, saved.volume)) : defaults.volume,
+      music: saved.music === true,
       timed: saved.timed !== false,
       controls: globeControls.some(option => option.id === saved.controls) ? saved.controls : defaults.controls,
       keepGuessing: saved.keepGuessing !== false,
@@ -108,6 +109,12 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
         <input class="settings-switch" id="settings-sfx" type="checkbox" role="switch">
       </label>
     </div>
+    <div class="settings-row">
+      <label for="settings-music">Music</label>
+      <label class="settings-switch-control" for="settings-music">
+        <input class="settings-switch" id="settings-music" type="checkbox" role="switch">
+      </label>
+    </div>
     <div class="settings-actions">
       <button class="settings-done primary" type="submit">Done</button>
     </div>
@@ -118,6 +125,7 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
   const volume = dialog.querySelector("#settings-volume");
   const volumeLabel = dialog.querySelector(".settings-volume-value");
   const sfx = dialog.querySelector("#settings-sfx");
+  const music = dialog.querySelector("#settings-music");
 
   function current() {
     return { ...preferences, sfx: soundEnabled() };
@@ -152,6 +160,7 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
     preferences = next;
     if (soundChanged) setSoundEnabled(sound);
     setSoundVolume(preferences.volume);
+    setMusicEnabled(preferences.music);
     showVolume();
     showChoices();
     applyTheme();
@@ -164,6 +173,7 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
     showChoices();
     volume.value = Math.round(preferences.volume * 100);
     sfx.checked = soundEnabled();
+    music.checked = preferences.music;
     showVolume();
     dialog.showModal();
     onOpen?.();
@@ -199,9 +209,11 @@ export function setupSettings({ trigger, onChange, onOpen, onClose }) {
   volume.addEventListener("input", updateVolume);
   volume.addEventListener("change", updateVolume);
   sfx.addEventListener("change", () => update(preferences, sfx.checked));
+  music.addEventListener("change", () => update({ ...preferences, music: music.checked }));
   systemDark.addEventListener("change", applyTheme);
   applyTheme();
   setSoundVolume(preferences.volume);
+  setMusicEnabled(preferences.music);
 
   return { current, open, close, isOpen: () => dialog.open };
 }

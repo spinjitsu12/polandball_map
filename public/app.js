@@ -1,13 +1,13 @@
 import { icon } from "./icons.js";
-import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.8.5";
-import { mountMap } from "./map.js?v=0.8.5";
-import { mountGlobe } from "./globe.js?v=0.8.5";
-import { mountLauncher } from "./launch.js?v=0.8.5";
-import { playSound, stopSounds, unlockSound } from "./sound.js?v=0.8.5";
-import { setupSettings } from "./settings.js?v=0.8.5";
-import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.8.5";
-import { mountQuestionTimer } from "./question-timer.js?v=0.8.5";
-import { distanceToCountry } from "./distance.js?v=0.8.5";
+import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.9.0";
+import { mountMap } from "./map.js?v=0.9.0";
+import { mountGlobe } from "./globe.js?v=0.9.0";
+import { mountLauncher } from "./launch.js?v=0.9.0";
+import { playSound, stopSounds, unlockSound, setMusicActive } from "./sound.js?v=0.9.0";
+import { setupSettings } from "./settings.js?v=0.9.0";
+import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.9.0";
+import { mountQuestionTimer } from "./question-timer.js?v=0.9.0";
+import { distanceToCountry } from "./distance.js?v=0.9.0";
 
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
@@ -57,11 +57,13 @@ const settings = setupSettings({
   },
   onOpen() {
     stopSounds();
+    syncGameMusic();
     launcher?.disarm();
     timer?.pause();
     clearTimeout(advanceTimer);
   },
   onClose() {
+    syncGameMusic();
     if (!pickerOpen && !screen.querySelector(".shot-active")) timer?.resume();
     scheduleAutoAdvance();
   }
@@ -71,9 +73,14 @@ for (const event of ["pointerdown", "pointerup", "click", "keydown"]) {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) stopSounds();
+  syncGameMusic();
   scheduleAutoAdvance();
 });
-window.addEventListener("pagehide", stopSounds);
+window.addEventListener("pagehide", () => {
+  stopSounds();
+  setMusicActive(false);
+});
+window.addEventListener("pageshow", syncGameMusic);
 
 const symbols = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escape = value => String(value).replace(/[&<>"']/g, char => symbols[char]);
@@ -82,6 +89,11 @@ const countryball = (id, className = "") => `<span class="countryball ${classNam
 const currentPage = () => ["home", "atlas", "progress"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "play";
 const currentQuestion = () => round?.questions[round.index];
 const currentMode = () => modes.find(mode => mode.id === state.mode);
+
+function syncGameMusic() {
+  setMusicActive(state.started && currentPage() === "play" && Boolean(currentQuestion()) &&
+    !pickerOpen && !settings.isOpen() && !document.hidden);
+}
 
 function playGameSound(name) {
   if (currentPage() === "play" && !pickerOpen && !settings.isOpen()) playSound(name);
@@ -306,6 +318,7 @@ function render() {
   else if (page === "play") renderPlay();
   else if (page === "atlas") renderAtlas();
   else renderProgress();
+  syncGameMusic();
 }
 
 function regionOptionValue(region) {
@@ -328,6 +341,7 @@ function updatePicker(button, value, display) {
 function openPicker(button, choose, options, onSelect) {
   pickerOpen = true;
   stopSounds();
+  syncGameMusic();
   launcher?.disarm();
   timer?.pause();
   clearTimeout(advanceTimer);
@@ -337,6 +351,7 @@ function openPicker(button, choose, options, onSelect) {
     onClose(value) {
       pickerOpen = false;
       if (value !== null && button.isConnected) onSelect(value);
+      syncGameMusic();
       if (!settings.isOpen() && !screen.querySelector(".shot-active")) timer?.resume();
       scheduleAutoAdvance();
     }
