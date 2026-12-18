@@ -389,6 +389,8 @@ body[data-play-state="arena"] { overflow: hidden; overscroll-behavior: none; }
   transform: translateX(-50%) rotate(-.7deg);
 }
 .arcade-map .launch-status { color: #604112; }
+.arcade-map .launch-arena[data-guide-seen="true"] .launch-label { visibility: hidden; }
+.arcade-map .launch-status:empty { opacity: 0; }
 .arcade-map [data-controls="launch"] .launch-deck {
   bottom: calc(67px + var(--safe-bottom));
   pointer-events: none;

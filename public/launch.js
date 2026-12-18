@@ -2,7 +2,6 @@ const svgNamespace = "http://www.w3.org/2000/svg";
 const pullThreshold = 7;
 const maximumPull = 112;
 const mouseMaximumPull = 285;
-const cancelReturnPadding = 8;
 const splatDuration = 200;
 const reboundDuration = 385;
 const inkShape = "M-3-14Q1-22 5-14Q7-8 14-11Q23-13 17-5Q11-1 18 4Q26 12 16 11Q9 9 7 16Q4 24-2 16Q-6 8-12 13Q-21 19-19 9Q-17 4-22 2Q-30-3-19-6Q-11-6-13-13Q-17-21-7-17Z";
@@ -353,12 +352,9 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
     }
   }
 
-  function cancelDistance(pointer) {
-    return Math.hypot(pointer.x - layout.ballX, pointer.y - layout.ballY);
-  }
-
   function inCancelDrop(pointer) {
-    return pointer.leftForkRing && layout.cancelRadius > 0 && cancelDistance(pointer) <= layout.cancelRadius;
+    return pointer.type === "mouse" && pointer.moved && layout.cancelRadius > 0
+      && Math.hypot(pointer.x - layout.ballX, pointer.y - layout.ballY) <= layout.cancelRadius;
   }
 
   function reportAim(x, y) {
@@ -662,9 +658,6 @@ export function mountLauncher({ arena, tray, overlay, canAim, resolveTarget, imp
       setState("pulling");
       if (drag.type === "mouse") showCancelDrop(true);
     }
-    // The pull starts inside the ring. Arm the drop area only after leaving it.
-    if (!drag.leftForkRing && drag.type === "mouse" && layout.cancelRadius
-        && cancelDistance(drag) > layout.cancelRadius + cancelReturnPadding) drag.leftForkRing = true;
   }
 
   listen(tray, "pointermove", event => {

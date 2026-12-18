@@ -1,7 +1,7 @@
 import "./vendor/d3-array.min.js";
 import "./vendor/d3-geo.min.js";
-import { earthRadiusKm, projectAtlas, unprojectAtlas } from "./distance.js?v=0.8.3";
-import { listenToTrackpad } from "./trackpad.js?v=0.8.3";
+import { earthRadiusKm, projectAtlas, unprojectAtlas } from "./distance.js?v=0.8.4";
+import { listenToTrackpad } from "./trackpad.js?v=0.8.4";
 
 const d3 = globalThis.d3;
 const sphere = { type: "Sphere" };
@@ -56,7 +56,7 @@ const aimDwellDelay = 400;
 const aimZoomRate = .00036;
 const aimReturnDuration = 280;
 const aimDriftLimit = 500 / earthRadiusKm;
-const turnSettleDelay = 105;
+const turnSettleDelay = 180;
 const paintReuseThreshold = 80;
 const motionPixelBudget = 1_400_000;
 const viewportPadding = 12;
@@ -301,8 +301,17 @@ export function mountGlobe(host, atlas, {
   canvas.setAttribute("aria-hidden", "true");
   canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
   host.prepend(canvas);
-  const ctx = canvas.getContext("2d");
-  const paper = desktop ? ctx.createPattern(atlasPaper(), "repeat") : null;
+  const displayContext = canvas.getContext("2d");
+  const motionCanvas = document.createElement("canvas");
+  motionCanvas.className = "globe-motion-canvas";
+  motionCanvas.setAttribute("aria-hidden", "true");
+  motionCanvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;will-change:opacity";
+  const motionContext = motionCanvas.getContext("2d");
+  canvas.style.willChange = "opacity";
+  canvas.after(motionCanvas);
+  let ctx = displayContext;
+  let showingMotion = false;
+  const paper = desktop ? displayContext.createPattern(atlasPaper(), "repeat") : null;
   const projection = d3.geoOrthographic().clipAngle(90).precision(.45);
   const path = d3.geoPath(projection, ctx);
   const svgPath = d3.geoPath(projection);
@@ -432,13 +441,35 @@ export function mountGlobe(host, atlas, {
     schedule();
   }
 
-  function resizeBackingStore(ratio) {
+  function resizeBackingStore(context, ratio) {
     const { width, height } = size;
     const pixelWidth = Math.max(1, Math.round(width * ratio));
     const pixelHeight = Math.max(1, Math.round(height * ratio));
-    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
-    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
-    ctx.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
+    if (context.canvas.width !== pixelWidth) context.canvas.width = pixelWidth;
+    if (context.canvas.height !== pixelHeight) context.canvas.height = pixelHeight;
+    context.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
+  }
+
+  function preparePaintSurface(moving) {
+    // Each surface keeps its resolution through turns, avoiding resets on the visible layer.
+    const buffered = moving && size.movingRatio < size.ratio;
+    resizeBackingStore(displayContext, size.ratio);
+    if (motionContext && size.movingRatio < size.ratio) resizeBackingStore(motionContext, size.movingRatio);
+    const context = buffered && motionContext ? motionContext : displayContext;
+    if (ctx !== context) {
+      ctx = context;
+      path.context(ctx);
+    }
+  }
+
+  function presentPaintSurface() {
+    const preview = ctx === motionContext;
+    if (preview === showingMotion) return;
+    showingMotion = preview;
+    const appearing = preview ? motionCanvas : canvas;
+    const departing = preview ? canvas : motionCanvas;
+    appearing.style.opacity = "1";
+    departing.style.opacity = "0";
   }
 
   function trace(shape, fill, stroke, lineWidth = 1) {
@@ -574,7 +605,7 @@ export function mountGlobe(host, atlas, {
       aimLayer.setAttribute("aria-hidden", "true");
       aimLayer.setAttribute("viewBox", `0 0 ${size.width} ${size.height}`);
       aimLayer.innerHTML = '<path fill="#fff" fill-opacity=".208" fill-rule="evenodd"/><ellipse fill="#fff" fill-opacity=".157" stroke="#fffdf6" stroke-opacity=".741" stroke-width="1.15"/>';
-      canvas.after(aimLayer);
+      motionCanvas.after(aimLayer);
     }
     aimLayer.style.display = "";
     const [silhouette, marker] = aimLayer.children;
@@ -640,7 +671,7 @@ export function mountGlobe(host, atlas, {
     const { width, height, x, y, radius, corner } = size;
     const r = radius * camera[2];
     const moving = pointers.size || motion || turnSettle !== undefined || aimDwell?.started !== undefined;
-    resizeBackingStore(moving ? size.movingRatio : size.ratio);
+    preparePaintSurface(moving);
     const level = moving && camera[2] < 2.4 ? 1 : 0;
     if (outlineLevel !== level) {
       // Keep flag clipping aligned with the visible borders while the camera moves.
@@ -719,6 +750,7 @@ export function mountGlobe(host, atlas, {
     if (route) paintRoute();
 
     if (r <= corner + 2) paintRim(x, y, r, palette);
+    presentPaintSurface();
   }
 
   function render(now) {
@@ -1074,6 +1106,7 @@ export function mountGlobe(host, atlas, {
       theme.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
       canvas.remove();
+      motionCanvas.remove();
       aimLayer?.remove();
     },
     flush() {

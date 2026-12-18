@@ -1,16 +1,20 @@
 import { icon } from "./icons.js";
-import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.8.3";
-import { mountMap } from "./map.js?v=0.8.3";
-import { mountGlobe } from "./globe.js?v=0.8.3";
-import { mountLauncher } from "./launch.js?v=0.8.3";
-import { playSound, stopSounds, unlockSound } from "./sound.js?v=0.8.3";
-import { setupSettings } from "./settings.js?v=0.8.3";
-import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.8.3";
-import { mountQuestionTimer } from "./question-timer.js?v=0.8.3";
-import { distanceToCountry } from "./distance.js?v=0.8.3";
+import { bankFor, createRound, flagChoices, loadProgress, mastered, practiceSummary, recordAnswer, regions, reviewBank, saveProgress, studied } from "./game.js?v=0.8.4";
+import { mountMap } from "./map.js?v=0.8.4";
+import { mountGlobe } from "./globe.js?v=0.8.4";
+import { mountLauncher } from "./launch.js?v=0.8.4";
+import { playSound, stopSounds, unlockSound } from "./sound.js?v=0.8.4";
+import { setupSettings } from "./settings.js?v=0.8.4";
+import { chooseOption, chooseRegions } from "./region-dialog.js?v=0.8.4";
+import { mountQuestionTimer } from "./question-timer.js?v=0.8.4";
+import { distanceToCountry } from "./distance.js?v=0.8.4";
 
 const screen = document.querySelector("#screen");
 const progress = loadProgress();
+if (progress.globeControlsSeen === undefined && Object.values(progress.countries).some(country => country?.map?.correct > 0)) {
+  progress.globeControlsSeen = true;
+  saveProgress(progress);
+}
 const numbers = new Intl.NumberFormat();
 const hitLeewayKm = 2;
 const openWaterLeewayKm = 20;
@@ -561,12 +565,17 @@ function slingshotArt(desktop) {
   </svg>`;
 }
 
+function idleLaunchStatus(direct) {
+  if (progress.globeControlsSeen) return "";
+  return direct ? "Pick a country" : launchInstruction;
+}
+
 function launchMarkup(question, country) {
   const resolved = Boolean(question.result);
   const controls = settings.current().controls;
   const direct = controls === "pick";
   const desktop = desktopLaunch.matches;
-  return `<div class="launch-arena ${resolved ? "launch-resolved" : ""}" data-controls="${controls}" data-desktop="${desktop}">
+  return `<div class="launch-arena ${resolved ? "launch-resolved" : ""}" data-controls="${controls}" data-desktop="${desktop}" data-guide-seen="${Boolean(progress.globeControlsSeen)}">
     ${mapMarkup(globeInstructions(direct))}
     <div class="launch-deck">
       <span class="launch-label" aria-hidden="true">${icon("rotate", 16)} <span>Drag globe to spin</span></span>
@@ -574,7 +583,7 @@ function launchMarkup(question, country) {
         ${slingshotArt(desktop)}
         <button class="launch-ball" type="button" id="launch-ball" aria-label="Arm countryball for ${escape(country.name)}" aria-pressed="false" aria-hidden="${direct}" ${resolved || direct ? "disabled" : ""}>${countryball(country.id, "launcher-ball")}</button>
       </div>
-      <p class="launch-status" id="launch-status" role="status">${resolved ? (question.result.correct ? "Home!" : "Try another") : direct ? "Pick a country" : launchInstruction}</p>
+      <p class="launch-status" id="launch-status" role="status">${resolved ? (question.result.correct ? "Home!" : "Try another") : idleLaunchStatus(direct)}</p>
     </div>
     <div class="launch-cancel-zone" data-cancel-drop hidden aria-hidden="true">
       ${icon("close", 23)}
@@ -612,7 +621,7 @@ function syncGlobeControls() {
   const tray = arena.querySelector("#launch-ball");
   tray.disabled = direct;
   tray.setAttribute("aria-hidden", String(direct));
-  arena.querySelector("#launch-status").textContent = direct ? "Pick a country" : launchInstruction;
+  arena.querySelector("#launch-status").textContent = idleLaunchStatus(direct);
   arena.querySelector(".map-stage").setAttribute("aria-label", globeInstructions(direct));
 }
 
@@ -661,6 +670,7 @@ function mountPlayMap(question) {
 
   const notice = screen.querySelector("#launch-status");
   const actions = [...screen.querySelectorAll("#skip, #hint, #play-mode, #play-region")];
+  const idleStatus = () => idleLaunchStatus(arena.dataset.controls === "pick");
   launcher = mountLauncher({
     arena,
     tray: screen.querySelector("#launch-ball"),
@@ -671,7 +681,10 @@ function mountPlayMap(question) {
       if (x === null) map.setAimHighlight(null);
       else map.setAimHighlight(map.hitTest(x, y), x, y, pointerX, pointerY);
     },
-    onCancelAim() { map.restoreAimView(); },
+    onCancelAim() {
+      map.restoreAimView();
+      notice.textContent = idleStatus();
+    },
     resolveTarget({ x, y }) {
       if (pickerOpen || settings.isOpen()) return { playable: false };
       const bounds = stage.getBoundingClientRect();
@@ -701,7 +714,15 @@ function mountPlayMap(question) {
         palette: correct ? map.flagPaintColors(country.id) : undefined
       };
     },
-    onLaunch() { playGameSound("launch"); },
+    onLaunch() {
+      if (!progress.globeControlsSeen) {
+        progress.globeControlsSeen = true;
+        arena.dataset.guideSeen = "true";
+        saveProgress(progress);
+      }
+      notice.textContent = idleStatus();
+      playGameSound("launch");
+    },
     onImpact(result) {
       playGameSound(result.correct ? "hit" : "miss");
       if (result.correct) {
@@ -712,7 +733,7 @@ function mountPlayMap(question) {
     onFinish(result) { answer(result.id, { shot: true, miss: result.miss }); },
     onArmChange(armed) {
       arena.classList.toggle("is-armed", armed);
-      notice.textContent = armed ? "Choose a spot on the globe" : launchInstruction;
+      notice.textContent = armed ? "Choose a spot on the globe" : idleStatus();
     },
     onNotice() { notice.textContent = "Aim inside the globe"; }
   });
